@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2" version="1.2" date="2026-12-09" time="12:00:00">
+  <Units><Imperial areaUnit="squareFoot" linearUnit="USSurveyFoot" volumeUnit="cubicYard" temperatureUnit="fahrenheit" pressureUnit="inHG" angularUnit="decimal degrees" directionUnit="decimal degrees"/></Units>
+  <CoordinateSystem epsgCode="2236" name="NAD83 / Florida East (ftUS)"/>
+  <Application name="make_test_data.py" version="1"/>
+  <Alignments name="Test">
+    <Alignment name="TEST-ML" length="3885.398163" staStart="1000.000000">
+      <CoordGeom>
+        <Line staStart="1000.000000" length="1000.000000"><Start>1800000.000000 600000.000000</Start><End>1800707.106781 600707.106781</End></Line>
+        <Spiral rot="cw" spiType="clothoid" length="300.000000" radiusStart="INF" radiusEnd="1500.000000" staStart="2000.000000"><Start>1800707.106781 600707.106781</Start><PI>1800848.602286 600848.602286</PI><End>1800911.960763 600926.092800</End></Spiral>
+        <Curve rot="cw" crvType="arc" radius="1500.000000" length="785.398163" staStart="2300.000000"><Start>1800911.960763 600926.092800</Start><Center>1799750.710145 601875.564760</Center><End>1801231.118660 601633.923232</End><PI>1801166.371008 601237.248966</PI></Curve>
+        <Spiral rot="cw" spiType="clothoid" length="300.000000" radiusStart="1500.000000" radiusEnd="INF" staStart="3085.398163"><Start>1801231.118660 601633.923232</Start><PI>1801247.243454 601732.711224</PI><End>1801259.601942 601932.434091</End></Spiral>
+        <Line staStart="3385.398163" length="1500.000000"><Start>1801259.601942 601932.434091</Start><End>1801352.242029 603429.570629</End></Line>
+      </CoordGeom>
+      <StaEquation staAhead="3100.0" staBack="3000.0" staInternal="3000.0" desc="test"/>
+      <Profile name="TEST-ML"><ProfAlign name="TEST-ML PGL">
+        <PVI>1000.0000 100.0000</PVI>
+        <ParaCurve length="600.0000">2200.0000 124.0000</ParaCurve>
+        <UnsymParaCurve lengthIn="400.0000" lengthOut="500.0000">3800.0000 108.0000</UnsymParaCurve>
+        <PVI>4885.3982 115.0000</PVI>
+      </ProfAlign></Profile>
+    </Alignment>
+  </Alignments>
+</LandXML>

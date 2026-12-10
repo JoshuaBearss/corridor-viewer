@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Geometry tests</title>
+<style>body{font:13px/1.5 Consolas,monospace;background:#0e1318;color:#dbe3ea;padding:16px} .ok{color:#4fd18b} .bad{color:#ff6b5e}</style>
+</head>
+<body>
+<h3>Corridor Viewer — geometry engine tests</h3>
+<pre id="out"></pre>
+<script type="module">
+import { parseLandXML } from '../app/geom/landxml.js';
+import { RoutePath } from '../app/geom/route.js';
+import { fitSimilarity, applyFit } from '../app/geom/fit.js';
+import { fmtStation } from '../app/core/units.js';
+import { cloneDefaultClasses, cloneDefaultRules, classifyElement, shortMaterialName } from '../app/model/classes.js';
+
+const out = document.getElementById('out');
+let fails = 0, passes = 0;
+const log = (s, cls) => { const span = document.createElement('span'); if (cls) span.className = cls; span.textContent = s + '\n'; out.appendChild(span); };
+const check = (name, got, exp, tol) => {
+  const ok = Math.abs(got - exp) <= tol;
+  ok ? passes++ : fails++;
+  log(`${ok ? 'PASS' : 'FAIL'} ${name}: got ${got.toFixed(6)} expected ${exp.toFixed(6)} (tol ${tol})`, ok ? 'ok' : 'bad');
+};
+
+const xml = await (await fetch('data/geometry-test.xml')).text();
+const exp = await (await fetch('data/geometry-test.expect.json')).json();
+const res = parseLandXML(xml, { fileName: 'geometry-test.xml' });
+log(`units=${res.units} crs=${JSON.stringify(res.crs)} alignments=${res.alignments.length} warnings=${JSON.stringify(res.warnings)}`);
+const a = res.alignments[0];
+const h = a.h;
+check('total length', h.length, exp.total, 1e-3);
+check('staStart', h.staStart, exp.staStart, 1e-9);
+for (const p of exp.points) {
+  const o = h.evaluate(p.s);
+  check(`x @ s=${p.s}`, o.x, p.x, 2e-3);
+  check(`y @ s=${p.s}`, o.y, p.y, 2e-3);
+  check(`theta @ s=${p.s}`, o.theta, p.theta, 1e-6);
+}
+const prof = a.profiles[0];
+for (const e of exp.elevations) check(`elev @ ${e.sta}`, prof.elevationAt(e.sta), e.elev, 1e-6);
+// station equation: at s = 2000 (internal 3000) the display station jumps to 3100
+check('station before equation', h.stationAt(1999), 2999, 1e-9);
+check('station after equation', h.stationAt(2001), 3101, 1e-9);
+check('distanceAt(31+50)', h.distanceAt(3150), 2050, 1e-9);
+log(`display end station ${fmtStation(h.staEnd)}`);
+// projection round trip
+const o = h.evaluate(1500);
+const nx = Math.sin(o.theta), ny = -Math.cos(o.theta);
+const pr = h.project(o.x + nx * 12, o.y + ny * 12);
+check('project s', pr.s, 1500, 1e-4);
+check('project offset (+right)', pr.offset, 12, 1e-4);
+// route forward and back
+const fwd = new RoutePath([{ alignment: { id: 'a', name: 'A', h }, profile: prof, staFrom: h.staStart, staTo: h.staEnd }]);
+check('route length', fwd.length, h.length, 0.05);
+const back = new RoutePath([{ alignment: { id: 'a', name: 'A', h }, profile: prof, staFrom: h.staEnd, staTo: h.staStart }]);
+const sb = back.sampleAt(back.length - 1500);
+check('back route x', sb.x, o.x, 0.05);
+check('back route dirSta', sb.dirSta, -1, 0);
+// similarity fit
+const truth = { rotationDeg: 12.5, scale: 1, tE: 612345.67, tN: 1765432.1, tZ: 3.2 };
+const src = [[0, 0, 10], [500, 100, 12], [900, -300, 15], [250, 800, 9]];
+const dst = src.map((p) => applyFit(truth, p));
+const f = fitSimilarity(src, dst, {});
+check('fit rotation', f.rotationDeg, truth.rotationDeg, 1e-9);
+check('fit tE', f.tE, truth.tE, 1e-6);
+check('fit tN', f.tN, truth.tN, 1e-6);
+check('fit tZ', f.tZ, truth.tZ, 1e-9);
+// material classification (ORD / InfraWorks material names)
+const classes = cloneDefaultClasses(), rules = cloneDefaultRules();
+const W = [1, 1, 1], Y = [1, 1, 0];
+const cases = [
+  ['Stencil__MODLRD_ARD_SPM_Stencil.dgn_Stencil_Model_255_255_255_Stencil_Palette_21a4_vis', W, 'stripeWhite'],
+  ['Stencil__MODLRD_ARD_SPM_Stencil.dgn_Stencil_Model_255_255_0_Stencil_Palette_21a5_vis', Y, 'stripeYellow'],
+  ['Grass_Areas__MODLRD_ARD_Pond_01.dgn_Default-3D_Civil_b7e0_vis', W, 'sod'],
+  ['DTMTriangles_ep__MODLRD_ARD_Pond_01.dgn_Default-3D_255_0_0_vis', [1, 0, 0], 'terrain'],
+  ['Conc._Retaining_Wall__MODLRD01_ARD_SB_RampOn1_EC.dgn_Default-3D_Civil_ff5_vis', W, 'barrier'],
+  ['Asphalt_Top_Course__MODLRD01_ARD_SB_RampOn2.dgn_Default-3D_Civil_a26_vis', W, 'asphalt'],
+  ['Curb_and_Gutter__X.dgn_Default-3D_Civil_1_vis', W, 'sidewalk'],
+  ['Guardrail__X.dgn_Default-3D_Civil_1_vis', W, 'steel'],
+  ['C04_Amber_Sunshine__MODLRD_ARD_Hardscape_00.dgn_Default-3D__2443_vis', [1, 0.6, 0.19], 'other'],
+  ['CompGrpSubstructure__B3MODBR01-SBUS1.dgn_3D_Bridge_Model_255_255_255_vis', W, 'concrete'],
+  ['Concrete_Sidewalk__MODLRD_ARD_US1Existing_01.dgn_Default-3D_Civil_1f59_vis', W, 'sidewalk'],
+  ['ConstLines_pm_Ref-24_MODLRD_ARD_104.dgn_Default-3D_255_255_0_vis', Y, 'construction'],
+  ['Grass_Areas_2_-7_MODLRD07_RAMPA1_WGI_P2.dgn_Default-3D_Civil_4f597_vis', W, 'sod'],
+  ['Sod__MODLRDiTwin01.dgn_Default-3D_0_255_0_vis', [0, 1, 0], 'sod'],
+  ['mat_12', [0.2, 0.21, 0.22], 'asphalt'],
+];
+for (const [m, color, exp] of cases) {
+  const got = classes[classifyElement({ material: m, name: 'Mesh', color, texture: '' }, rules, classes)].key;
+  const ok = got === exp;
+  ok ? passes++ : fails++;
+  log(`${ok ? 'PASS' : 'FAIL'} class "${shortMaterialName(m)}" -> ${got}${ok ? '' : ` (expected ${exp})`}`, ok ? 'ok' : 'bad');
+}
+const dupA = shortMaterialName('Grass_Areas__MODLRD_ARD_Pond_01.dgn_x'), dupB = shortMaterialName('Grass_Areas_Ref-2_MODLRD_ARD_Pond_01.dgn_x');
+(dupA === dupB ? passes++ : fails++);
+log(`${dupA === dupB ? 'PASS' : 'FAIL'} reference copies share a name: "${dupA}" / "${dupB}"`, dupA === dupB ? 'ok' : 'bad');
+
+log(`\n${passes} passed, ${fails} failed`, fails ? 'bad' : 'ok');
+document.title = fails ? `FAIL ${fails}` : `PASS ${passes}`;
+</script>
+</body>
+</html>

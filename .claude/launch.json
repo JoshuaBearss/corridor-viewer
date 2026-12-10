@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "corridor-viewer",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-I", "dev/serve.py", "--port", "5173", "--samples", "C:\\Users\\bears\\OneDrive\\Documents\\claude"],
+      "port": 5173
+    }
+  ]
+}
