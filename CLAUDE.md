@@ -1,7 +1,7 @@
 # 3D Roadway Visualization (Corridor Viewer)
 
 This folder is shared by several Claude instances (Claude Code and Claude Cowork) and by people.
-**`tasks.md` is the handoff log between them.**
+**`tasks.md` is the handoff log between them.** New to the project? Read `HANDOVER.md` first.
 
 ## Handoff rules: follow these every time
 
@@ -36,4 +36,4 @@ This folder is shared by several Claude instances (Claude Code and Claude Cowork
 ## Never commit
 
 `.env` files, API keys, tokens, client model/project data (`.fbx .obj .dgn .ce .cdproj`) or `out/`.
-`.gitignore` already blocks these; don't override it. Repo: github.com/JoshuaBearss/corridor-viewer (private).
+`.gitignore` already blocks these; don't override it. Repo: github.com/JoshuaBearss/corridor-viewer (**public**, GitHub Pages on `main`).

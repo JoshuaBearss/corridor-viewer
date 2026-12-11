@@ -14,9 +14,17 @@ _Nothing in progress._
 - [ ] Test live screen recording (WebM) in Tools ▸ Video recording. Only the smooth MP4 export is tested.
 - [ ] Load the real LandXML for I-95 and P5 when the user provides it. Check alignment/profile parsing,
       registration of the model to the alignments, and driving at offsets.
+- [ ] Check the GitHub Pages site (https://joshuabearss.github.io/corridor-viewer/) loads and works.
+- [ ] Ask the user: keep `test/data/i95-traced.*` (traced from the I-95 model) in the now-public repo?
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-11 · Claude Code: handover doc + restored git
+- Added `HANDOVER.md` (full catch-up for new sessions) and pointed `CLAUDE.md` at it.
+- The folder move hadn't copied `.git` or `.claude`. Re-linked git to origin/main and restored `.claude/launch.json` from the repo.
+- Found on GitHub: the user made the repo **public** and enabled Pages (3 CNAME commits; custom domain removed). Updated `CLAUDE.md` to match.
+- Not pushed (push only when asked).
 
 ### 2026-12-10 · Claude Code: GitHub repo + shared-folder handoff
 - Installed Git and GitHub CLI (winget). Signed in as JoshuaBearss.
