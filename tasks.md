@@ -24,6 +24,11 @@ _Nothing in progress._
 
 ## Done log
 
+### 2026-12-11 · Claude Code: push-after-every-change workflow
+- User decision: push after each finished change to a branch + PR into `main`; never push to `main` or merge (Pages is public). New rule 6 in `CLAUDE.md`.
+- Mac setup: aamenstein-cell is now a collaborator (push works). Installed GitHub CLI 2.107.0 (official release, checksum verified) to `~/.local/bin/gh`; no Homebrew on this Mac. `gh auth login` still to be run by the user.
+- PR for the coordinate-system/Esri branch not opened yet (waiting on `gh` sign-in).
+
 ### 2026-12-11 · Claude Code: project coordinate system + Esri aerial imagery
 - New `app/geo/crs.js`: detects the CRS from LandXML `<CoordinateSystem>` (epsgCode, WKT, or names such as
   `FL83-EF` / "NAD83 / Florida East (ftUS)"), from a dropped `.prj`, or guesses it from coordinates (Florida
