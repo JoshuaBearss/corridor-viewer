@@ -14,11 +14,30 @@ _Nothing in progress._
 - [ ] Test live screen recording (WebM) in Tools ▸ Video recording. Only the smooth MP4 export is tested.
 - [ ] Load the real LandXML for I-95 and P5 when the user provides it. Check alignment/profile parsing,
       registration of the model to the alignments, and driving at offsets.
+- [ ] Test placement + Esri imagery with real ORD data (FBX in state plane + LandXML with `<CoordinateSystem>`).
+      The I-95 sample FBX is in **local** coordinates and `test/data/i95-traced.xml` is shifted by a fake offset,
+      so neither lands on the real site.
+- [ ] Optional: reproject between different coordinate systems (today a mismatch only warns).
 - [ ] Check the GitHub Pages site (https://joshuabearss.github.io/corridor-viewer/) loads and works.
 - [ ] Ask the user: keep `test/data/i95-traced.*` (traced from the I-95 model) in the now-public repo?
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-11 · Claude Code: project coordinate system + Esri aerial imagery
+- New `app/geo/crs.js`: detects the CRS from LandXML `<CoordinateSystem>` (epsgCode, WKT, or names such as
+  `FL83-EF` / "NAD83 / Florida East (ftUS)"), from a dropped `.prj`, or guesses it from coordinates (Florida
+  zones + UTM 16/17, by EPSG area of use; ties go to the last CRS the user picked). Guesses are labeled as such.
+- New `app/geo/aerial.js`: one shared imagery layer. Project tab has a Coordinate sys. picker and an
+  **Aerial** on/off switch; Tools ▸ Aerial imagery adds Source (Esri World Imagery default, USGS), terrain, margin.
+  Esri credit is shown on the viewport while imagery is on. Imagery settings save with the project; imagery is never auto-loaded (privacy).
+- `main.js`: models whose coordinates fall inside the project CRS are no longer "auto-placed" next to the
+  alignments (they're already in their real place). LandXML whose CRS differs from the project warns.
+- Verified: test page `PASS 102` (18 new CRS tests); in the browser, I-95 traced alignment guessed EPSG:2236;
+  geometry-test.xml took EPSG:2236 from the file; a test line through Daytona Speedway built from lat/lon
+  landed on the speedway in Esri imagery; on/off restores the ground plane; no console errors.
+- Not verified: `.prj` drop and model-only guess with a real file (no samples on this Mac); `.cdproj` save/open
+  of the new settings; single-file HTML export with the new modules.
 
 ### 2026-12-11 · Claude Code: handover doc + restored git
 - Added `HANDOVER.md` (full catch-up for new sessions) and pointed `CLAUDE.md` at it.

@@ -1,7 +1,9 @@
-import { h, button, select, check, range, row, num, text, clear, pickFiles, icon } from '../dom.js';
+import { h, button, select, check, range, row, num, text, clear, pickFiles, icon, toast } from '../dom.js';
 import { fmtInt, fmtNum, esc } from '../../core/util.js';
 import { UNIT_INFO } from '../../core/units.js';
 import { ACCEPT } from '../shell.js';
+import { KNOWN_CRS, crsFromText, crsLabel } from '../../geo/crs.js';
+import { IMAGERY_SOURCES } from '../../geo/imagery.js';
 
 export function projectPanel(app) {
   const el = h('div');
@@ -34,12 +36,8 @@ export function projectPanel(app) {
 
     filesBox.append(h('h3', null, 'Project'));
     filesBox.append(row('Units', select(Object.entries(UNIT_INFO).map(([k, v]) => ({ value: k, label: v.label })), app.project.units, (u) => { app.setUnits(u); app.redrawAlignments(); })));
-    const crs = app.project.crs;
-    filesBox.append(row('Coordinate sys.', text(crs?.epsg ? `EPSG:${crs.epsg}` : crs?.name || '', (v) => {
-      const m = /(\d{4,6})/.exec(v);
-      app.project.crs = m ? { epsg: +m[1], name: v } : v ? { name: v } : null;
-      app.bus.emit('project-changed');
-    }, { placeholder: 'e.g. EPSG:2236 (FL East ftUS)', class: 'grow' })));
+    filesBox.append(crsRows());
+    filesBox.append(aerialRow());
     const desc = h('textarea', { rows: 2, placeholder: 'Notes shown to people who open this project', style: { width: '100%' } });
     desc.value = app.project.description || '';
     desc.addEventListener('change', () => { app.project.description = desc.value; });
@@ -49,6 +47,41 @@ export function projectPanel(app) {
       filesBox.append(h('div', { class: 'kv', style: { marginTop: '6px' } },
         h('span', { class: 'k' }, 'Scene origin'), h('span', { class: 'v' }, `E ${fmtNum(E, 0)}  N ${fmtNum(N, 0)}  Z ${fmtNum(Z, 0)}`)));
     }
+  }
+
+  // Coordinate system: a known zone from the list, or any EPSG code / name / WKT typed in.
+  function crsRows() {
+    const box = h('div');
+    const crs = app.project.crs;
+    const known = Object.entries(KNOWN_CRS).map(([k, v]) => ({ value: k, label: `${v.name} · EPSG:${k}` }));
+    const isKnown = crs?.epsg && KNOWN_CRS[crs.epsg];
+    const opts = [{ value: '', label: 'Not set' }, ...known];
+    if (crs && !isKnown) opts.push({ value: 'custom', label: crsLabel(crs) });
+    opts.push({ value: 'other', label: 'Other EPSG code…' });
+    const sel = select(opts, crs ? (isKnown ? String(crs.epsg) : 'custom') : '', (v) => {
+      if (v === 'other') { other.style.display = ''; other.focus(); return; }
+      if (v === 'custom') return;
+      app.setCRS(v ? { epsg: +v, name: KNOWN_CRS[v].name, source: 'user' } : null);
+    }, { class: 'grow', title: 'Coordinate system of the alignment and model coordinates' });
+    const other = text('', (v) => {
+      const c = crsFromText(v, 'user');
+      if (!c) { toast('Enter an EPSG code (e.g. 2236), a name such as "Florida East ftUS", or paste WKT from a .prj file.', 'warn', 9000); return; }
+      app.setCRS(c);
+    }, { placeholder: 'EPSG code, e.g. 6438', class: 'grow', style: { display: 'none' } });
+    box.append(row('Coordinate sys.', sel));
+    box.append(row('', other));
+    const why = !crs ? 'Set it so models and aerial imagery land in the right place. Dropping a LandXML or .prj file sets it automatically.'
+      : crs.source === 'guess' ? `Guessed from the coordinates${crs.candidates?.length > 1 ? ` (also possible: ${crs.candidates.filter((c) => c !== crs.epsg).map((c) => 'EPSG:' + c).join(', ')})` : ''}. Check it with the aerial imagery.`
+      : crs.source === 'file' ? 'From the LandXML file.' : crs.source === 'prj' ? 'From a .prj file.' : '';
+    if (why) box.append(h('div', { class: crs?.source === 'guess' ? 'note info' : 'sub muted', style: { margin: '2px 0 6px' } }, why));
+    return box;
+  }
+
+  function aerialRow() {
+    const a = app.aerial, src = IMAGERY_SOURCES[a.settings.source] || IMAGERY_SOURCES.esri;
+    const c = check(a.on, async (v) => { c.disabled = true; await a.set(v); renderFiles(); }, { disabled: a.loading || (!a.on && !app.project.crs) });
+    return row('Aerial', h('label', { class: 'wrap', title: app.project.crs ? `Downloads ${src.label} tiles for the project area (reveals the location to ${src.host}). More options in Tools ▸ Aerial imagery.` : 'Set the coordinate system first' },
+      c, a.loading ? 'Loading…' : src.label));
   }
 
   function renderEnv() {
@@ -90,7 +123,7 @@ export function projectPanel(app) {
   el.append(filesBox, envBox, help);
   renderFiles();
   renderEnv();
-  for (const ev of ['models-changed', 'alignments-changed', 'units-changed', 'project-changed']) app.bus.on(ev, renderFiles);
+  for (const ev of ['models-changed', 'alignments-changed', 'units-changed', 'project-changed', 'imagery-changed']) app.bus.on(ev, renderFiles);
   app.bus.on('env-changed', renderEnv);
   void icon; void num; void esc;
   return { id: 'project', title: 'Project', el };

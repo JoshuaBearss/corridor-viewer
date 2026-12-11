@@ -1,35 +1,30 @@
-// Aerial imagery (USGS National Map, public domain) draped on terrain (AWS Terrain Tiles / terrarium).
-// Needs the project's coordinate system to convert state-plane coordinates to latitude/longitude.
+// Aerial imagery draped on terrain (AWS Terrain Tiles / terrarium) around the project.
+// Sources: Esri World Imagery (default) or USGS National Map imagery (public domain).
+// Needs the project's coordinate system to convert project coordinates to latitude/longitude.
 
 import * as THREE from 'three';
 import { unitInfo } from '../core/units.js';
+import { getProj4, resolveCRS } from './crs.js';
 
-const PROJ4_URL = 'https://cdn.jsdelivr.net/npm/proj4@2.12.1/+esm';
-const IMAGERY = (z, x, y) => `https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${z}/${y}/${x}`;
-const TERRAIN = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+export { KNOWN_CRS, resolveCRS } from './crs.js';
 
-// A few common definitions so most Florida projects work without a lookup.
-export const KNOWN_CRS = {
-  2236: { name: 'NAD83 / Florida East (ftUS)', def: '+proj=tmerc +lat_0=24.33333333333333 +lon_0=-81 +k=0.999941177 +x_0=200000.0001016002 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=us-ft +no_defs' },
-  2237: { name: 'NAD83 / Florida West (ftUS)', def: '+proj=tmerc +lat_0=24.33333333333333 +lon_0=-82 +k=0.999941177 +x_0=200000.0001016002 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=us-ft +no_defs' },
-  2238: { name: 'NAD83 / Florida North (ftUS)', def: '+proj=lcc +lat_1=30.75 +lat_2=29.58333333333333 +lat_0=29 +lon_0=-84.5 +x_0=600000 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=us-ft +no_defs' },
-  26917: { name: 'NAD83 / UTM zone 17N', def: '+proj=utm +zone=17 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs' },
+export const IMAGERY_SOURCES = {
+  esri: {
+    label: 'Esri World Imagery',
+    url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+    maxZoom: 19,
+    attribution: 'Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+    host: 'Esri (server.arcgisonline.com)',
+  },
+  usgs: {
+    label: 'USGS National Map',
+    url: (z, x, y) => `https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${z}/${y}/${x}`,
+    maxZoom: 16,
+    attribution: 'Imagery: USGS The National Map',
+    host: 'USGS (basemap.nationalmap.gov)',
+  },
 };
-
-let proj4mod = null;
-async function getProj4() {
-  if (!proj4mod) { const m = await import(PROJ4_URL); proj4mod = m.default || m; }
-  return proj4mod;
-}
-
-export async function resolveCRS(epsg) {
-  if (KNOWN_CRS[epsg]) return KNOWN_CRS[epsg];
-  const r = await fetch(`https://epsg.io/${epsg}.proj4`);
-  if (!r.ok) throw new Error(`Could not look up EPSG:${epsg}`);
-  const def = (await r.text()).trim();
-  if (!def.startsWith('+proj')) throw new Error(`EPSG:${epsg} has no usable definition`);
-  return { name: `EPSG:${epsg}`, def };
-}
+const TERRAIN = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 
 const lon2x = (lon, z) => ((lon + 180) / 360) * 2 ** z;
 const lat2y = (lat, z) => { const r = (lat * Math.PI) / 180; return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z; };
@@ -46,21 +41,23 @@ function loadImage(url) {
 
 /**
  * Build a textured terrain mesh covering world bounds.
- * o: { epsg, bounds:{minE,minN,maxE,maxN}, units, margin, terrain:boolean, flatZ, coords, maxTiles, onProgress }
+ * o: { crs (project CRS object or EPSG number), source ('esri'|'usgs'), bounds:{minE,minN,maxE,maxN}, units,
+ *      margin, terrain:boolean, flatZ, coords, maxTiles, onProgress }
  */
 export async function buildImageryMesh(o) {
   const proj4 = await getProj4();
-  const crs = await resolveCRS(o.epsg);
+  const crs = await resolveCRS(o.crs ?? o.epsg);
+  const src = IMAGERY_SOURCES[o.source] || IMAGERY_SOURCES.esri;
   const toLL = (E, N) => proj4(crs.def, 'EPSG:4326', [E, N]);
   const b = o.bounds, m = o.margin ?? 1500;
   const minE = b.minE - m, maxE = b.maxE + m, minN = b.minN - m, maxN = b.maxN + m;
   const corners = [toLL(minE, minN), toLL(maxE, minN), toLL(minE, maxN), toLL(maxE, maxN)];
   const lons = corners.map((c) => c[0]), lats = corners.map((c) => c[1]);
   const lon0 = Math.min(...lons), lon1 = Math.max(...lons), lat0 = Math.min(...lats), lat1 = Math.max(...lats);
-  if (!(Math.abs(lat0) < 85 && Math.abs(lon0) <= 180)) throw new Error('The coordinates don\'t look like this coordinate system (check the EPSG code).');
+  if (!(Math.abs(lat0) < 85 && Math.abs(lon0) <= 180)) throw new Error('The coordinates don\'t look like this coordinate system (check Project ▸ Coordinate system).');
   // choose zoom so the area spans at most ~maxTiles tiles
-  const maxTiles = o.maxTiles || 64;
-  let z = 19;
+  const maxTiles = o.maxTiles || 100;
+  let z = src.maxZoom;
   for (; z > 10; z--) {
     const nx = Math.floor(lon2x(lon1, z)) - Math.floor(lon2x(lon0, z)) + 1;
     const ny = Math.floor(lat2y(lat0, z)) - Math.floor(lat2y(lat1, z)) + 1;
@@ -77,7 +74,7 @@ export async function buildImageryMesh(o) {
   const total = nx * ny;
   const jobs = [];
   for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
-    jobs.push(loadImage(IMAGERY(z, tx, ty)).then((img) => g.drawImage(img, (tx - tx0) * 256, (ty - ty0) * 256)).catch(() => {}).finally(() => { done++; o.onProgress?.(0.7 * (done / total)); }));
+    jobs.push(loadImage(src.url(z, tx, ty)).then((img) => g.drawImage(img, (tx - tx0) * 256, (ty - ty0) * 256)).catch(() => {}).finally(() => { done++; o.onProgress?.(0.7 * (done / total)); }));
   }
   await Promise.all(jobs);
 
@@ -145,5 +142,5 @@ export async function buildImageryMesh(o) {
   mesh.receiveShadow = true;
   mesh.name = 'imagery';
   o.onProgress?.(1);
-  return { mesh, zoom: z, tiles: total, crsName: crs.name, canvas: cv };
+  return { mesh, zoom: z, tiles: total, crsName: crs.name, canvas: cv, source: o.source || 'esri', attribution: src.attribution };
 }

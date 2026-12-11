@@ -209,6 +209,9 @@ function resetApp(app) {
   app.views = [];
   app.coords.origin = null;
   app.project.unitsFromFile = false;
+  app.aerial?.remove();
+  app.project.crs = null;
+  delete app.project.imagery;
   app.setActiveRoute(null);
 }
 

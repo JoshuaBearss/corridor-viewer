@@ -236,3 +236,6 @@ kbd { font: 11px var(--mono); background: var(--panel-3); border: 1px solid var(
   #drivebar, #viewport:has(#minimap.min) #drivebar { left: 10px; right: 10px; }
   #minimap { width: 160px; height: 160px; bottom: 150px; }
 }
+
+/* aerial imagery credit (required by the imagery provider) */
+#viewport .imagery-credit { position: absolute; top: 6px; right: 8px; z-index: 5; pointer-events: none; font-size: 10.5px; color: rgba(255, 255, 255, 0.85); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); }

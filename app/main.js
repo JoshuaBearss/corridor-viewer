@@ -18,6 +18,8 @@ import { RoutePath } from './geom/route.js';
 import { DriveController } from './drive/drive.js';
 import { createShell } from './ui/shell.js';
 import { toast } from './ui/dom.js';
+import { AerialController } from './geo/aerial.js';
+import { crsFromLandXML, crsFromText, crsLabel, sameGrid, guessCRS, checkCRS, lastUsedEPSG, rememberEPSG, KNOWN_CRS } from './geo/crs.js';
 
 const ALIGN_COLORS = ['#ffd54a', '#ff8a65', '#81d4fa', '#c5e1a5', '#ce93d8', '#ffab91', '#80cbc4', '#f48fb1', '#b0bec5', '#fff59d'];
 
@@ -41,6 +43,7 @@ export class App {
     this.viewer.pickables = [];
     this.materials.attachRenderer(this.viewer.renderer);
     this.rig = new CameraRig(this.viewer, this.bus);
+    this.aerial = new AerialController(this);
     this.alignView = new AlignmentView(this.viewer, this.coords, this.bus);
     this.drive = new DriveController({
       viewer: this.viewer, rig: this.rig, bus: this.bus,
@@ -93,6 +96,8 @@ export class App {
     const images = files.filter((f) => /^(jpe?g|png|webp)$/.test(extOf(f.name)));
     const videos = files.filter((f) => /^(mp4|webm|mov)$/.test(extOf(f.name)));
     const ce = files.filter((f) => extOf(f.name) === 'ce');
+    const prjs = files.filter((f) => extOf(f.name) === 'prj');
+    for (const f of prjs) await this.loadPrjFile(f);
     for (const f of xmls) await this.loadLandXMLFile(f);
     for (const f of models) await this.loadModelFile(f, byName);
     if (images.length && !models.length) {
@@ -103,6 +108,45 @@ export class App {
     }
     if (videos.length) this.bus.emit('reference-media', videos[0]);
     if (ce.length) toast('Civil Engine (.ce) files can\'t be read directly. Load an FBX/OBJ export of the model, then use Materials ▸ Color match with a rendered video or image to match the look.', 'warn', 12000);
+  }
+
+  /** A .prj (WKT) file next to a model or alignment sets the project coordinate system. */
+  async loadPrjFile(file) {
+    const c = crsFromText(await file.text(), 'prj');
+    if (!c) { toast(`Could not recognize the coordinate system in ${file.name}.`, 'warn', 9000); return; }
+    this.setCRS(c);
+    toast(`Coordinate system from ${file.name}: ${crsLabel(c)}.`, 'good', 7000);
+  }
+
+  /** Set the project coordinate system (all alignments and models are assumed to use it). */
+  setCRS(c, { silent = false } = {}) {
+    this.project.crs = c || null;
+    if (c?.epsg && c.source !== 'guess') rememberEPSG(c.epsg);
+    this.bus.emit('project-changed');
+    if (!silent) { this._autoPlaceModels(); this.aerial.refresh(); }
+  }
+
+  /**
+   * After an import: if the project has no coordinate system yet, guess one from the coordinates;
+   * if it has one, check the new data falls inside it.
+   */
+  async _checkCoordinates(bounds, what) {
+    if (!bounds) return;
+    try {
+      if (!this.project.crs) {
+        const g = await guessCRS(bounds, this.project.units, lastUsedEPSG());
+        if (this.project.crs) return; // set meanwhile (e.g. a LandXML with a coordinate system)
+        if (g) {
+          this.setCRS({ epsg: g.epsg, name: KNOWN_CRS[g.epsg]?.name || `EPSG:${g.epsg}`, source: 'guess', candidates: g.candidates }, { silent: true });
+          toast(`${what} looks like ${crsLabel(this.project.crs)}. If that's wrong, change it in Project ▸ Coordinate system.`, 'info', 10000);
+        } else {
+          toast(`${what} doesn't match a known coordinate system (it may use local coordinates). Set one in Project ▸ Coordinate system to place aerial imagery.`, 'info', 10000);
+        }
+        return;
+      }
+      const r = await checkCRS(this.project.crs, bounds);
+      if (!r.ok && !this.alignments.length) toast(`${what} doesn't fall inside ${crsLabel(this.project.crs)} (${r.reason}). It may use local coordinates or a different coordinate system.`, 'warn', 12000);
+    } catch (e) { console.warn('coordinate check skipped', e); }
   }
 
   async loadLandXMLFile(file) {
@@ -120,7 +164,13 @@ export class App {
     } else if (res.units && res.units !== this.project.units && !silent) {
       toast(`${name} is in ${res.units}; the project uses ${this.project.units}. Coordinates are used as-is.`, 'warn', 9000);
     }
-    if (res.crs && !this.project.crs) this.project.crs = res.crs;
+    const fileCRS = crsFromLandXML(res.crs);
+    if (fileCRS) {
+      if (!this.project.crs || this.project.crs.source === 'guess') this.setCRS(fileCRS, { silent: true });
+      else if (!sameGrid(fileCRS, this.project.crs) && !silent) {
+        toast(`${name} uses ${crsLabel(fileCRS)}, but the project is set to ${crsLabel(this.project.crs)}. Coordinates are used as-is — check Project ▸ Coordinate system.`, 'warn', 12000);
+      }
+    }
     const added = [];
     for (const a of res.alignments) {
       const item = {
@@ -157,6 +207,7 @@ export class App {
       for (const msg of (res.warnings || []).slice(0, 3)) toast(msg, 'warn', 9000);
     }
     this._autoPlaceModels();
+    if (!silent && added.length) this._checkCoordinates(this._alignmentBounds(added), name);
     if (!this.activeRouteKey && added.length) this.setActiveRoute('a:' + added[0].id);
     this.bus.emit('alignments-changed');
     if (!silent && added.length && !this.models.length) this.frameAll();
@@ -173,7 +224,9 @@ export class App {
     }));
     if (!layer) return null;
     layer.unitsAuto = !opts.json;
-    return this._addLayer(layer, opts);
+    const added = this._addLayer(layer, opts);
+    if (!opts.silent) this._checkCoordinates(layer.worldBounds(), layer.name);
+    return added;
   }
 
   /** Add a built model layer to the scene and wire it up. */
@@ -370,11 +423,27 @@ export class App {
     return Number.isFinite(z) ? z : this.coords.Z0 + 500;
   }
 
-  /** If a model and the alignments don't overlap at all, move the model roughly into place. */
-  _autoPlaceModels() {
+  /**
+   * If a model and the alignments don't overlap at all, move the model roughly into place — unless the
+   * model's coordinates already fall inside the project coordinate system (then it is in its real place,
+   * e.g. a different section of the corridor, and is left alone).
+   */
+  async _autoPlaceModels() {
+    if (!this.alignments.length) return;
+    const crs = this.project.crs;
+    const geo = new Map();
+    if (crs) {
+      for (const m of this.models) {
+        if (m.registered || m.format === 'landxml-surface' || m.autoPlaced) continue;
+        const b = m.worldBounds();
+        if (b) { try { geo.set(m, (await checkCRS(crs, b)).ok); } catch { /* offline: fall back to overlap test */ } }
+      }
+    }
     if (!this.alignments.length) return;
     const ab = this._alignmentBounds();
+    const alignGeo = [...geo.values()].some(Boolean) ? (await checkCRS(crs, ab).catch(() => ({ ok: false }))).ok : false;
     const span = Math.max(ab.maxE - ab.minE, ab.maxN - ab.minN, 100);
+    let moved = false;
     for (const m of this.models) {
       if (m.registered || m.format === 'landxml-surface' || m.autoPlaced) continue;
       const b = m.worldBounds();
@@ -382,6 +451,7 @@ export class App {
       const overlapE = Math.min(b.maxE, ab.maxE) - Math.max(b.minE, ab.minE);
       const overlapN = Math.min(b.maxN, ab.maxN) - Math.max(b.minN, ab.minN);
       if (overlapE > -span * 0.5 && overlapN > -span * 0.5) continue;
+      if (geo.get(m) && alignGeo) continue; // both are in real-world coordinates: leave the model where it is
       const a = this.alignments[0], prof = this.profileOf(a);
       const zA = prof ? prof.elevationAt(a.h.internalStation(a.h.length / 2)) : NaN;
       const dE = (ab.minE + ab.maxE) / 2 - (b.minE + b.maxE) / 2;
@@ -395,7 +465,9 @@ export class App {
       toast(`"${m.name}" and the alignments use different coordinates (about ${fmtNum(off, 0)} ${this.unitLabel} apart). The model was moved roughly into place — use Model ▸ Align to alignments to register it precisely.`, 'warn', 14000);
       this.bus.emit('models-changed');
       this._updateGround();
+      moved = true;
     }
+    if (moved && geo.size) this.frameAll(); // the move happened after the import already framed the view
   }
 
   /** Apply a new placement to a model and refresh everything that depends on the surface. */
