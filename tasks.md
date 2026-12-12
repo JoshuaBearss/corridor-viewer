@@ -24,10 +24,22 @@ _Nothing in progress._
 
 ## Done log
 
+### 2026-12-11 · Claude Code: Place by points (models with local coordinates, no alignment needed)
+- Model ▸ **Place by points** (the old "Align to alignments" section, now shown even without alignments): pick a
+  model point, then its real position by typing grid E/N(/Z), typing or pasting lat/long (converted with the
+  project CRS; new `gridFromLatLon` + `parseLatLon` in `app/geo/crs.js`), clicking the aerial photo (XY only),
+  clicking another model, or an alignment/station as before. 1 pair = shift, 2+ = shift + rotation.
+- `app/tools/registration.js`: aerial/other-model picks; after Apply, if there are no alignments and the model moved
+  >5000 units from the scene origin, `app.recenterOn()` (new in `main.js`) moves the origin and reframes; the aerial
+  reloads if the model moved off it. Models loaded near 0,0 get `layer.coordsLocal` and a toast pointing to the tool.
+- Fixed a stray "null" line in the model card. Tests: PASS 110 (+8 lat/long). Browser-checked with a synthetic
+  local OBJ: lat/long pair landed on Daytona Speedway in Esri imagery; an aerial-click second pair solved a 30.0°
+  rotation; grid E/N/Z entry placed exactly. Not checked: real ORD files, `.cdproj` save/reopen after recentering.
+
 ### 2026-12-11 · Claude Code: push-after-every-change workflow
 - User decision: push after each finished change to a branch + PR into `main`; never push to `main` or merge (Pages is public). New rule 6 in `CLAUDE.md`.
 - Mac setup: aamenstein-cell is now a collaborator (push works). Installed GitHub CLI 2.107.0 (official release, checksum verified) to `~/.local/bin/gh`; no Homebrew on this Mac. `gh auth login` still to be run by the user.
-- PR for the coordinate-system/Esri branch not opened yet (waiting on `gh` sign-in).
+- `gh` signed in as aamenstein-cell; PR JoshuaBearss/corridor-viewer#1 opened for this branch.
 
 ### 2026-12-11 · Claude Code: project coordinate system + Esri aerial imagery
 - New `app/geo/crs.js`: detects the CRS from LandXML `<CoordinateSystem>` (epsgCode, WKT, or names such as

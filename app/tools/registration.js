@@ -1,4 +1,5 @@
-// Model registration: match picked model points to alignment / coordinate points and solve the transform.
+// Model registration ("place by points"): match picked model points to real-world points (an alignment,
+// the aerial photo, another model, or typed grid / lat-long coordinates) and solve the transform.
 
 import { fitSimilarity } from '../geom/fit.js';
 import { toast } from '../ui/dom.js';
@@ -36,16 +37,41 @@ export class Registration {
 
   pickWorldPoint() {
     const app = this.app;
+    const ways = [app.alignments.length ? 'an alignment line' : null, app.aerial?.on ? 'the aerial photo' : null, 'another model'].filter(Boolean);
     app.setTool({
       name: 'register',
-      hint: 'Step 2 of 2 — click the SAME spot on an alignment line (snaps to the line), or type its station/offset in the Model panel. Esc to cancel.',
-      click: ({ ndc }) => {
-        const ap = app.pickAlignmentPoint(ndc, 30);
-        if (!ap) { toast('Click closer to an alignment line, or enter station/offset in the panel.', 'warn'); return; }
-        this.addWorldPoint([ap.E, ap.N, ap.Z], `${ap.alignment.name} ${fmtStation(ap.sta, app.units)}`);
+      hint: `Step 2 of 2 — click the SAME spot on ${ways.join(', ')}, or type its real coordinates in the Model panel. Esc to cancel.`,
+      click: ({ ndc, hit }) => {
+        if (app.alignments.length) {
+          const ap = app.pickAlignmentPoint(ndc, 30);
+          if (ap) { this.addWorldPoint([ap.E, ap.N, ap.Z], `${ap.alignment.name} ${fmtStation(ap.sta, app.units)}`); return; }
+        }
+        const other = hit && hit.object.userData.layer && hit.object.userData.layer !== this.layer ? hit : null;
+        const aerial = this._pickAerial(ndc);
+        if (other && (!aerial || other.distance <= aerial.distance)) {
+          this.addWorldPoint(app.coords.fromScene(other.point), `On ${other.object.userData.layer.name}`);
+          return;
+        }
+        if (aerial) {
+          // the photo is draped on approximate terrain: use only its position, not its elevation
+          const w = app.coords.fromScene(aerial.point);
+          this.addWorldPoint([w[0], w[1], NaN], `Aerial E ${fmtNum(w[0], 1)} N ${fmtNum(w[1], 1)}`);
+          return;
+        }
+        toast(`Click on ${ways.join(' or ')}, or type the coordinates in the Model panel.`, 'warn');
       },
       cancel: () => { this.app.shell.setToolHint(''); },
     });
+  }
+
+  /** First hit on the aerial imagery (ignores models in front of it). */
+  _pickAerial(ndc) {
+    const mesh = this.app.aerial?.layer?.mesh;
+    if (!mesh) return null;
+    const v = this.app.viewer, rc = v.raycaster;
+    rc.near = 0; rc.far = Infinity;
+    rc.setFromCamera(ndc, v.camera);
+    return rc.intersectObject(mesh, false)[0] || null;
   }
 
   /** Complete the pending pair with a world point. */
@@ -95,8 +121,19 @@ export class Registration {
     if (!r) return;
     const patch = { rotationDeg: r.rotationDeg, scale: r.scale, tE: r.tE, tN: r.tN };
     if (r.tZ !== null && this.opts.fitZ) patch.tZ = r.tZ;
+    const app = this.app;
+    const before = centerOf(this.layer.worldBounds());
     this.layer.registered = true;
-    this.app.setPlacement(this.layer, patch);
+    app.setPlacement(this.layer, patch);
+    const after = centerOf(this.layer.worldBounds());
+    const moved = before && after ? Math.hypot(after[0] - before[0], after[1] - before[1]) : 0;
+    if (after && !app.alignments.length && Math.hypot(after[0] - app.coords.E0, after[1] - app.coords.N0) > 5000) {
+      // the model moved far from the scene origin (e.g. from local to state-plane coordinates): follow it
+      app.recenterOn(after[0], after[1], after[2]);
+      app.frameAll();
+    } else if (app.aerial?.on && moved > (app.aerial.settings.margin || 1500) * 0.5) {
+      app.aerial.refresh(); // the photo no longer covers the model
+    }
     this.changed();
     toast(`Model registered: horizontal RMS ${fmtNum(r.rmsH, 2)} ${this.app.unitLabel}${Number.isFinite(r.rmsV) ? `, vertical RMS ${fmtNum(r.rmsV, 2)}` : ''}.`, 'good', 8000);
   }
@@ -121,3 +158,5 @@ export class Registration {
 
   dispose() { this.app.alignView.clearTool('reg'); if (this.app.tool?.name === 'register') this.app.setTool(null); }
 }
+
+function centerOf(b) { return b ? [(b.minE + b.maxE) / 2, (b.minN + b.maxN) / 2, b.minZ] : null; }

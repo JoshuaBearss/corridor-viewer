@@ -11,7 +11,7 @@ import { parseLandXML } from '../app/geom/landxml.js';
 import { RoutePath } from '../app/geom/route.js';
 import { fitSimilarity, applyFit } from '../app/geom/fit.js';
 import { fmtStation } from '../app/core/units.js';
-import { crsFromText, crsFromLandXML, guessCRS, checkCRS } from '../app/geo/crs.js';
+import { crsFromText, crsFromLandXML, guessCRS, checkCRS, gridFromLatLon, projector, parseLatLon } from '../app/geo/crs.js';
 import { cloneDefaultClasses, cloneDefaultRules, classifyElement, shortMaterialName } from '../app/model/classes.js';
 
 const out = document.getElementById('out');
@@ -126,7 +126,19 @@ try {
     ok ? passes++ : fails++;
     log(`${ok ? 'PASS' : 'FAIL'} ${msg}`, ok ? 'ok' : 'bad');
   }
+  // lat/long -> grid -> lat/long round trip (Model ▸ Place by points)
+  const [E, N] = (await gridFromLatLon({ epsg: 2236 }))(29.1852, -81.0705);
+  const [lon, lat] = (await projector({ epsg: 2236 }))(E, N);
+  check('lat/long -> FL East E (Daytona Speedway)', E, 633670.78, 1);
+  check('lat/long -> FL East N (Daytona Speedway)', N, 1763638.07, 1);
+  check('lat/long round trip', Math.hypot(lat - 29.1852, lon + 81.0705), 0, 1e-8);
 } catch (e) { log(`SKIP CRS guess tests (proj4 not available: ${e.message})`); }
+for (const [t, exp] of [['29.18512, -81.13702', [29.18512, -81.13702]], ['29.1852° N, 81.0705° W', [29.1852, -81.0705]], ['29.1 -81.2 5', null], ['abc', null], ['95, 20', null]]) {
+  const p = parseLatLon(t), got = p ? [p.lat, p.lon] : null;
+  const ok = JSON.stringify(got) === JSON.stringify(exp);
+  ok ? passes++ : fails++;
+  log(`${ok ? 'PASS' : 'FAIL'} parseLatLon "${t}" -> ${JSON.stringify(got)}`, ok ? 'ok' : 'bad');
+}
 
 log(`\n${passes} passed, ${fails} failed`, fails ? 'bad' : 'ok');
 document.title = fails ? `FAIL ${fails}` : `PASS ${passes}`;

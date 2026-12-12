@@ -146,6 +146,26 @@ export async function projector(c) {
   return (E, N) => p.forward([E, N]);
 }
 
+/** The reverse of projector: (lat, lon) in degrees -> [E, N] in the coordinate system's units. */
+export async function gridFromLatLon(c) {
+  const proj4 = await getProj4();
+  const { def } = await resolveCRS(c);
+  const p = proj4(def, 'EPSG:4326');
+  return (lat, lon) => p.inverse([lon, lat]);
+}
+
+/** Read "lat, lon" typed or pasted in almost any form (e.g. from Google Maps): "29.18, -81.13" or "29.18 N 81.13 W". */
+export function parseLatLon(str) {
+  const s = String(str || '').trim();
+  const nums = s.match(/-?\d+(?:\.\d+)?/g);
+  if (!nums || nums.length !== 2) return null;
+  let lat = parseFloat(nums[0]), lon = parseFloat(nums[1]);
+  if (/\bS\b/i.test(s) && lat > 0) lat = -lat;
+  if (/\bW\b/i.test(s) && lon > 0) lon = -lon;
+  if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return null;
+  return { lat, lon };
+}
+
 function inside(area, lon, lat, pad = 0) {
   return lon >= area[0] - pad && lon <= area[2] + pad && lat >= area[1] - pad && lat <= area[3] + pad;
 }

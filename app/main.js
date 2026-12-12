@@ -140,7 +140,9 @@ export class App {
           this.setCRS({ epsg: g.epsg, name: KNOWN_CRS[g.epsg]?.name || `EPSG:${g.epsg}`, source: 'guess', candidates: g.candidates }, { silent: true });
           toast(`${what} looks like ${crsLabel(this.project.crs)}. If that's wrong, change it in Project ▸ Coordinate system.`, 'info', 10000);
         } else {
-          toast(`${what} doesn't match a known coordinate system (it may use local coordinates). Set one in Project ▸ Coordinate system to place aerial imagery.`, 'info', 10000);
+          toast(this.alignments.length
+            ? `${what} doesn't match a known coordinate system (it may use local coordinates). Set one in Project ▸ Coordinate system to place aerial imagery.`
+            : `${what} uses local coordinates, so its real location isn't in the file. Set Project ▸ Coordinate sys., then use Model ▸ Place by points to put it in place.`, 'info', 12000);
         }
         return;
       }
@@ -224,6 +226,9 @@ export class App {
     }));
     if (!layer) return null;
     layer.unitsAuto = !opts.json;
+    const b0 = layer.worldBounds();
+    // real-world grids put the project hundreds of thousands of units from 0; local exports sit near 0
+    layer.coordsLocal = !!b0 && Math.max(Math.abs((b0.minE + b0.maxE) / 2), Math.abs((b0.minN + b0.maxN) / 2)) < 50000;
     const added = this._addLayer(layer, opts);
     if (!opts.silent) this._checkCoordinates(layer.worldBounds(), layer.name);
     return added;
@@ -353,6 +358,15 @@ export class App {
   }
 
   redrawAlignments() { for (const a of this.alignments) this._drawAlignment(a); this._rebuildActiveRoute(); }
+
+  /** Move the scene origin to (E, N, Z); everything keeps its real-world place. Used after a model is moved far away. */
+  recenterOn(E, N, Z) {
+    this.coords.set(Math.round(E), Math.round(N), Math.round(Number.isFinite(Z) ? Z : 0));
+    this._onOriginSet();
+    if (this.alignments.length) this.redrawAlignments();
+    this.aerial.refresh();
+    this.viewer.invalidate();
+  }
 
   _onOriginSet() {
     for (const m of this.models) m.updateMatrix({ origin: this.coords.origin, units: this.project.units });

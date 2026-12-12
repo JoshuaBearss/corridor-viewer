@@ -6,6 +6,7 @@ import { UP_AXES } from '../../model/layer.js';
 import { materialSource } from '../../model/classes.js';
 import { Registration } from '../../tools/registration.js';
 import { toast } from '../dom.js';
+import { gridFromLatLon, parseLatLon } from '../../geo/crs.js';
 
 export function modelPanel(app) {
   const el = h('div');
@@ -44,14 +45,13 @@ export function modelPanel(app) {
     const notes = [];
     if (s.duplicates) notes.push(`${s.duplicates} duplicate element${s.duplicates > 1 ? 's' : ''} skipped`);
     if (s.strayTriangles) notes.push(`${fmtInt(s.strayTriangles)} stray triangles removed`);
-    card.append(h('div', { class: 'sub' }, `${fmtInt(s.elements)} elements · ${fmtInt(s.drawTriangles)} triangles · ${s.tiles} tiles`), notes.length ? h('div', { class: 'sub' }, notes.join(' · ')) : null);
+    card.append(h('div', { class: 'sub' }, `${fmtInt(s.elements)} elements · ${fmtInt(s.drawTriangles)} triangles · ${s.tiles} tiles`));
+    if (notes.length) card.append(h('div', { class: 'sub' }, notes.join(' · ')));
     if (layer.format !== 'landxml-surface') {
       card.append(keepOpen(layer.id + ':place', placementSection(layer)));
-      if (app.alignments.length) {
-        const d = registrationSection(layer);
-        if (!openState.has(layer.id + ':reg')) d.open = !layer.registered;
-        card.append(keepOpen(layer.id + ':reg', d));
-      }
+      const d = registrationSection(layer);
+      if (!openState.has(layer.id + ':reg')) d.open = !layer.registered && (app.alignments.length > 0 || layer.coordsLocal === true);
+      card.append(keepOpen(layer.id + ':reg', d));
     }
     card.append(keepOpen(layer.id + ':mat', materialsSection(layer)));
     return card;
@@ -109,12 +109,54 @@ export function modelPanel(app) {
     app.setPlacement(layer, { tE: layer.placement.tE + before[0] - after[0], tN: layer.placement.tN + before[1] - after[1], tZ: layer.placement.tZ + before[2] - after[2] });
   }
 
+  /** Typed real-world position for the pending pair: project grid E/N/Z, or lat/long (needs the project coordinate system). */
+  function coordinateEntry(reg) {
+    const box = h('div');
+    const mode = reg.coordMode || (app.project.crs ? 'latlon' : 'grid');
+    const modeSel = select([{ value: 'grid', label: `Grid E / N (${app.unitLabel})` }, { value: 'latlon', label: 'Latitude, longitude' }], mode, (v) => { reg.coordMode = v; reg.changed(); });
+    box.append(row('Type', modeSel));
+    const zIn = num(NaN, null, { width: '90px', title: 'Elevation (blank = keep the model\'s elevation)' });
+    let read;
+    if (mode === 'grid') {
+      const eIn = num(NaN, null, { width: '120px', title: 'Easting' });
+      const nIn = num(NaN, null, { width: '120px', title: 'Northing' });
+      box.append(row('Easting', eIn), row('Northing', nIn));
+      read = async () => {
+        const E = parseFloat(eIn.value), N = parseFloat(nIn.value);
+        if (!Number.isFinite(E) || !Number.isFinite(N)) { toast('Enter both an Easting and a Northing.', 'warn'); return null; }
+        return { E, N, desc: `E ${fmtNum(E, 2)} N ${fmtNum(N, 2)}` };
+      };
+    } else {
+      const ll = text('', null, { placeholder: 'e.g. 29.18512, -81.13702', class: 'grow', title: 'Paste from Google Maps (right-click a spot ▸ copy the numbers)' });
+      box.append(row('Lat, long', ll));
+      if (!app.project.crs) box.append(h('div', { class: 'note warn' }, 'Set Project ▸ Coordinate sys. first, so lat/long can be turned into project coordinates.'));
+      read = async () => {
+        const p = parseLatLon(ll.value);
+        if (!p) { toast('Enter latitude and longitude, e.g. 29.18512, -81.13702', 'warn'); return null; }
+        if (!app.project.crs) { toast('Set the coordinate system first (Project ▸ Coordinate sys.).', 'warn', 8000); return null; }
+        try {
+          const [E, N] = (await gridFromLatLon(app.project.crs))(p.lat, p.lon);
+          return { E, N, desc: `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}` };
+        } catch (e) { toast(`Could not convert lat/long: ${e.message}`, 'error', 9000); return null; }
+      };
+    }
+    box.append(row('Elevation', zIn, h('span', { class: 'muted' }, 'optional')));
+    box.append(h('div', { class: 'wrap' }, button('Use these coordinates', async () => {
+      const r = await read();
+      if (!r) return;
+      reg.addWorldPoint([r.E, r.N, parseFloat(zIn.value)], r.desc);
+    }, { cls: 'small primary' })));
+    return box;
+  }
+
   function registrationSection(layer) {
     const reg = regFor(layer);
     const body = h('div');
     const draw = () => {
       clear(body);
-      body.append(h('p', { class: 'hint' }, 'Exports from OpenRoads often use different coordinates than the LandXML. Pick the same spot on the model and on an alignment (2+ pairs, far apart). One pair fixes the shift only.'));
+      body.append(h('p', { class: 'hint' }, app.alignments.length
+        ? 'Exports from OpenRoads often use different coordinates than the LandXML. Pick a spot on the model, then the same spot on an alignment, the aerial photo, or by its coordinates (2+ pairs, far apart). One pair fixes the shift only.'
+        : 'Put a model with local coordinates in its real place: pick a spot on the model, then type that spot\'s real coordinates (grid or lat/long) or click it on the aerial photo. One pair moves the model; a second pair far from the first also fixes its rotation.'));
       if (layer.registered) body.append(h('div', { class: 'note info' }, 'This model has been registered. Add pairs to refine it.'));
       const list = h('div', { class: 'list' });
       reg.pairs.forEach((p, i) => {
@@ -125,7 +167,12 @@ export function modelPanel(app) {
       });
       if (reg.pairs.length) body.append(list);
       if (reg.pending) {
-        body.append(h('div', { class: 'note info' }, 'Model point picked. Click the matching spot on an alignment line, or enter it here:'));
+        const where = [app.alignments.length ? 'an alignment line' : null, app.aerial.on ? 'the aerial photo' : null].filter(Boolean).join(' or ');
+        body.append(h('div', { class: 'note info' }, `Model point picked. ${where ? `Click the matching spot on ${where}, or enter` : 'Enter'} its real-world position:`));
+        body.append(coordinateEntry(reg));
+      }
+      if (reg.pending && app.alignments.length) {
+        body.append(h('h4', null, 'Or by station / offset'));
         const alSel = select(app.alignments.map((a) => ({ value: a.id, label: a.name })), app.alignments[0]?.id);
         const sta = text('', null, { placeholder: 'Station e.g. 12+34.50', class: 'grow' });
         const off = num(0, null, { width: '80px', title: 'Offset: + right, - left' });
@@ -139,8 +186,9 @@ export function modelPanel(app) {
           if (!a || !Number.isFinite(st)) { toast('Enter a valid station.', 'warn'); return; }
           const w = reg.worldFromStation(a, st, parseFloat(off.value) || 0, parseFloat(zIn.value));
           reg.addWorldPoint(w, `${a.name} ${fmtStation(st, app.units)} ${off.value && +off.value ? `off ${off.value}` : ''}`);
-        }, { cls: 'small primary' }), button('Cancel', () => { reg.pending = null; app.setTool(null); reg.changed(); }, { cls: 'small' })));
+        }, { cls: 'small primary' })));
       }
+      if (reg.pending) body.append(h('div', { class: 'wrap' }, button('Cancel this point', () => { reg.pending = null; app.setTool(null); reg.changed(); }, { cls: 'small' })));
       body.append(row('Solve', h('label', { class: 'wrap', style: { alignItems: 'center' } }, check(reg.opts.rotation, (v) => { reg.opts.rotation = v; reg.solve(); draw(); }), 'rotation'),
         h('label', { class: 'wrap', style: { alignItems: 'center' } }, check(reg.opts.scale, (v) => { reg.opts.scale = v; reg.solve(); draw(); }), 'scale'),
         h('label', { class: 'wrap', style: { alignItems: 'center' } }, check(reg.opts.fitZ, (v) => { reg.opts.fitZ = v; reg.solve(); draw(); }), 'elevation')));
@@ -160,7 +208,7 @@ export function modelPanel(app) {
     };
     subs.push(app.bus.on('registration-changed', (r) => { if (r === reg) draw(); }));
     draw();
-    const d = section('Align to alignments', body, false);
+    const d = section(app.alignments.length ? 'Align to alignments' : 'Place by points', body, false);
     // pair markers only while this section is in use (never in the driver's view)
     const showMarkers = () => {
       reg.visible = d.open && app.shell.activeTab === 'model' && !['drive', 'look', 'vehicle'].includes(app.rig.mode);
