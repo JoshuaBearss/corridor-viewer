@@ -71,8 +71,10 @@ build step. Commits use the GitHub noreply email (already set in this repo's git
 - **`app/drive`:** drive state machine (play/pause/look/orbit, offset, eye height, speed, seek by station).
 - **`app/tools`:** measure, sight distance (AASHTO SSD), registration, color match, recorder (live WebM +
   smooth MP4 via WebCodecs).
-- **`app/geo/imagery.js`:** USGS imagery + AWS terrarium elevation, reprojected with proj4. **Opt-in only**,
-  because it reveals the project location to those servers. Needs the EPSG code (e.g. 2236 for FL East ftUS).
+- **`app/geo/`:** `crs.js` detects/guesses the project coordinate system (LandXML, `.prj`, names, coordinates);
+  `imagery.js` builds Esri World Imagery (default) or USGS imagery on AWS terrarium elevation, reprojected with
+  proj4; `aerial.js` is the shared on/off layer. **Opt-in only**, because it reveals the project location to
+  those servers. Everything loaded is assumed to be in the one project CRS (no reprojection between CRSs).
 - **`app/project`:** `.cdproj` = zip of `project.json` + LandXML + models as compact binary `CVM1` + textures.
   `standalone.js` builds one self-contained HTML file (app + libraries + optional embedded project; boots
   from blob URLs and works offline from file://). With nothing loaded, it exports a blank viewer.

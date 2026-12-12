@@ -18,7 +18,12 @@ This folder is shared by several Claude instances (Claude Code and Claude Cowork
    Then update **Up next**: remove what you finished and add follow-ups you found.
 4. Keep entries short and factual. Don't delete other instances' entries. Trim Done log entries
    older than ~30 days into a one-line summary each.
-5. Commit `tasks.md` together with the work it describes. Push only when the user asks.
+5. Commit `tasks.md` together with the work it describes.
+6. **Push after every finished change** (the user decided this on 2026-12-11): push the working branch and open
+   a pull request into `main`, or update the existing one (`gh pr create` / plain `git push`). **Never push to
+   `main` directly and never merge**: `main` is the live public GitHub Pages site, so the user merges each PR.
+   Before pushing, check `git diff --cached` for anything that must not be public (see "Never commit", plus
+   personal paths such as a local `.claude/launch.json`).
 
 ## Project quick facts
 

@@ -4,6 +4,8 @@ import { fmtStation, isImperial, speedLabel } from '../../core/units.js';
 import { MeasureTool } from '../../tools/measure.js';
 import { checkSightDistance, drawSightChart, SIGHT_DEFAULTS_US, SIGHT_DEFAULTS_SI } from '../../tools/sight.js';
 import { LiveRecorder, renderSmoothVideo, smoothRenderSupported } from '../../tools/recorder.js';
+import { IMAGERY_SOURCES } from '../../geo/imagery.js';
+import { crsLabel } from '../../geo/crs.js';
 
 export function toolsPanel(app) {
   const el = h('div');
@@ -12,8 +14,6 @@ export function toolsPanel(app) {
   app.recorder = recorder;
   app.measure = measure;
   let sightRes = null, sightOpts = null, sightAbort = null;
-  let imagery = null;
-  const imgOpts = { epsg: '', terrain: true, margin: 1500, shift: 0 };
   const recOpts = { size: '1920x1080', fps: 30, overlay: true, title: '', toSta: '' };
 
   // ------------------------------------------------------------------ measure
@@ -108,47 +108,19 @@ export function toolsPanel(app) {
   const imgBox = h('div');
   function renderImagery() {
     clear(imgBox);
-    if (!imgOpts.epsg && app.project.crs?.epsg) imgOpts.epsg = String(app.project.crs.epsg);
-    imgBox.append(h('p', { class: 'hint' }, 'Adds USGS aerial photos draped on terrain around the project. Requires the coordinate system of the alignments (state plane EPSG code).'));
-    imgBox.append(h('div', { class: 'note' }, 'Privacy: this downloads map tiles from USGS / AWS for the project area, so those servers can infer the location. Nothing else is sent.'));
-    imgBox.append(row('EPSG code', text(imgOpts.epsg, (v) => { imgOpts.epsg = v.replace(/\D/g, ''); }, { placeholder: '2236 = FL East ftUS', class: 'grow' })));
-    imgBox.append(row('Terrain', h('label', { class: 'wrap' }, check(imgOpts.terrain, (v) => { imgOpts.terrain = v; }), 'use real ground elevations')));
-    imgBox.append(row('Lower by', num(imgOpts.shift, (v) => { imgOpts.shift = v; }, { width: '70px', title: 'Shift the terrain down so it does not poke through the model' }), h('span', { class: 'unit' }, app.unitLabel)));
-    imgBox.append(row('Margin', num(imgOpts.margin, (v) => { imgOpts.margin = v; }, { width: '70px' }), h('span', { class: 'unit' }, app.unitLabel)));
+    const aerial = app.aerial, s = aerial.settings, crs = app.project.crs;
+    const src = IMAGERY_SOURCES[s.source] || IMAGERY_SOURCES.esri;
+    imgBox.append(h('p', { class: 'hint' }, 'Adds aerial photos draped on terrain around the project. It uses the project coordinate system to place them.'));
+    imgBox.append(h('div', { class: 'note' }, `Privacy: this downloads map tiles for the project area from ${src.host} and AWS (terrain), so those servers can infer the location. Nothing else is sent.`));
+    imgBox.append(row('Coordinates', h('span', { class: crs ? 'grow' : 'grow muted' }, crs ? crsLabel(crs) : 'Not set: choose it in Project ▸ Coordinate system')));
+    imgBox.append(row('Source', select(Object.entries(IMAGERY_SOURCES).map(([k, v]) => ({ value: k, label: v.label })), s.source, (v) => { s.source = v; renderImagery(); })));
+    imgBox.append(row('Terrain', h('label', { class: 'wrap' }, check(s.terrain, (v) => { s.terrain = v; }), 'use real ground elevations')));
+    imgBox.append(row('Lower by', num(s.shift, (v) => { s.shift = v; }, { width: '70px', title: 'Shift the terrain down so it does not poke through the model' }), h('span', { class: 'unit' }, app.unitLabel)));
+    imgBox.append(row('Margin', num(s.margin, (v) => { s.margin = v; }, { width: '70px' }), h('span', { class: 'unit' }, app.unitLabel)));
     imgBox.append(h('div', { class: 'wrap' },
-      button(imagery ? 'Reload imagery' : 'Load imagery', loadImagery, { cls: 'small primary', iconName: 'map' }),
-      button('Remove', () => { removeImagery(); renderImagery(); }, { cls: 'small', disabled: !imagery })));
-    if (imagery) imgBox.append(h('div', { class: 'sub muted', style: { marginTop: '6px' } }, `${imagery.crsName} · zoom ${imagery.zoom} · ${imagery.tiles} tiles`));
-  }
-
-  function removeImagery() {
-    if (!imagery) return;
-    app.viewer.overlays.remove(imagery.mesh);
-    imagery.mesh.geometry.dispose(); imagery.mesh.material.map?.dispose(); imagery.mesh.material.dispose();
-    imagery = null;
-    app.viewer.env.ground.visible = app.viewer.env.settings.ground;
-    app.viewer.invalidate();
-  }
-
-  async function loadImagery() {
-    const epsg = parseInt(imgOpts.epsg, 10);
-    if (!epsg) { toast('Enter the EPSG code of the alignment coordinates (e.g. 2236).', 'warn'); return; }
-    const bounds = app.alignments.length ? app._alignmentBounds() : (() => { const b = app.models[0]?.worldBounds(); return b; })();
-    if (!bounds) { toast('Load alignments or a model first.', 'warn'); return; }
-    const flatZ = app.viewer.env.groundElevation + app.coords.Z0;
-    const res = await app.run('Loading aerial imagery', async (p) => {
-      const { buildImageryMesh } = await import('../../geo/imagery.js');
-      return buildImageryMesh({ epsg, bounds, units: app.units, margin: imgOpts.margin, terrain: imgOpts.terrain, terrainShift: -Math.abs(imgOpts.shift || 0), flatZ, coords: app.coords, onProgress: (f) => p('Downloading tiles…', f) });
-    });
-    if (!res) return;
-    removeImagery();
-    imagery = res;
-    app.viewer.overlays.add(res.mesh);
-    app.viewer.env.ground.visible = false;
-    app.project.crs = { ...(app.project.crs || {}), epsg, name: res.crsName };
-    app.viewer.invalidate();
-    renderImagery();
-    toast('Imagery loaded.', 'good');
+      button(aerial.on ? 'Reload imagery' : 'Load imagery', () => aerial.load(), { cls: 'small primary', iconName: 'map', disabled: !crs || aerial.loading }),
+      button('Remove', () => aerial.remove(), { cls: 'small', disabled: !aerial.on })));
+    if (aerial.layer) imgBox.append(h('div', { class: 'sub muted', style: { marginTop: '6px' } }, `${aerial.layer.crsName} · zoom ${aerial.layer.zoom} · ${aerial.layer.tiles} tiles`));
   }
 
   // ------------------------------------------------------------------ recording
@@ -203,6 +175,7 @@ export function toolsPanel(app) {
   renderMeasure(); renderSight(); renderImagery(); renderRec();
   app.bus.on('units-changed', () => { renderSight(); renderImagery(); renderRec(); });
   app.bus.on('project-changed', renderImagery);
+  app.bus.on('imagery-changed', renderImagery);
   app.bus.on('recording', renderRec);
   app.bus.on('drive-route', () => { if (sightRes) { sightRes = null; app.alignView.clearTool('sight'); renderSight(); } });
   return { id: 'tools', title: 'Tools', el };

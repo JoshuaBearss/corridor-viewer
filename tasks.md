@@ -14,11 +14,55 @@ _Nothing in progress._
 - [ ] Test live screen recording (WebM) in Tools ▸ Video recording. Only the smooth MP4 export is tested.
 - [ ] Load the real LandXML for I-95 and P5 when the user provides it. Check alignment/profile parsing,
       registration of the model to the alignments, and driving at offsets.
+- [ ] Test placement + Esri imagery with real ORD data (FBX in state plane + LandXML with `<CoordinateSystem>`).
+      The I-95 sample FBX is in **local** coordinates and `test/data/i95-traced.xml` is shifted by a fake offset,
+      so neither lands on the real site.
+- [ ] Optional: reproject between different coordinate systems (today a mismatch only warns).
 - [ ] Check the GitHub Pages site (https://joshuabearss.github.io/corridor-viewer/) loads and works.
 - [ ] Ask the user: keep `test/data/i95-traced.*` (traced from the I-95 model) in the now-public repo?
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-11 · Claude Code: delete buttons did nothing in embedded browsers
+- Cause: removing files/alignments asked with `window.confirm()`. The Claude app's browser pane (and some embedded
+  browsers) never shows it and answers Cancel, so nothing was removed. New `askConfirm()` in `app/ui/dom.js` uses
+  the app's own dialog; replaced every `confirm()` (Project files, Alignments, Look ▸ Reset classes, opening a `.cdproj`
+  over a loaded project — that question now comes before the progress overlay). **Don't use `confirm/alert/prompt`.**
+- Browser-checked: remove model, remove LandXML, Cancel keeps the file, remove alignment, Reset classes. Not
+  clicked through: opening a `.cdproj` over a loaded project.
+
+### 2026-12-11 · Claude Code: Place by points (models with local coordinates, no alignment needed)
+- Model ▸ **Place by points** (the old "Align to alignments" section, now shown even without alignments): pick a
+  model point, then its real position by typing grid E/N(/Z), typing or pasting lat/long (converted with the
+  project CRS; new `gridFromLatLon` + `parseLatLon` in `app/geo/crs.js`), clicking the aerial photo (XY only),
+  clicking another model, or an alignment/station as before. 1 pair = shift, 2+ = shift + rotation.
+- `app/tools/registration.js`: aerial/other-model picks; after Apply, if there are no alignments and the model moved
+  >5000 units from the scene origin, `app.recenterOn()` (new in `main.js`) moves the origin and reframes; the aerial
+  reloads if the model moved off it. Models loaded near 0,0 get `layer.coordsLocal` and a toast pointing to the tool.
+- Fixed a stray "null" line in the model card. Tests: PASS 110 (+8 lat/long). Browser-checked with a synthetic
+  local OBJ: lat/long pair landed on Daytona Speedway in Esri imagery; an aerial-click second pair solved a 30.0°
+  rotation; grid E/N/Z entry placed exactly. Not checked: real ORD files, `.cdproj` save/reopen after recentering.
+
+### 2026-12-11 · Claude Code: push-after-every-change workflow
+- User decision: push after each finished change to a branch + PR into `main`; never push to `main` or merge (Pages is public). New rule 6 in `CLAUDE.md`.
+- Mac setup: aamenstein-cell is now a collaborator (push works). Installed GitHub CLI 2.107.0 (official release, checksum verified) to `~/.local/bin/gh`; no Homebrew on this Mac. `gh auth login` still to be run by the user.
+- `gh` signed in as aamenstein-cell; PR JoshuaBearss/corridor-viewer#1 opened for this branch.
+
+### 2026-12-11 · Claude Code: project coordinate system + Esri aerial imagery
+- New `app/geo/crs.js`: detects the CRS from LandXML `<CoordinateSystem>` (epsgCode, WKT, or names such as
+  `FL83-EF` / "NAD83 / Florida East (ftUS)"), from a dropped `.prj`, or guesses it from coordinates (Florida
+  zones + UTM 16/17, by EPSG area of use; ties go to the last CRS the user picked). Guesses are labeled as such.
+- New `app/geo/aerial.js`: one shared imagery layer. Project tab has a Coordinate sys. picker and an
+  **Aerial** on/off switch; Tools ▸ Aerial imagery adds Source (Esri World Imagery default, USGS), terrain, margin.
+  Esri credit is shown on the viewport while imagery is on. Imagery settings save with the project; imagery is never auto-loaded (privacy).
+- `main.js`: models whose coordinates fall inside the project CRS are no longer "auto-placed" next to the
+  alignments (they're already in their real place). LandXML whose CRS differs from the project warns.
+- Verified: test page `PASS 102` (18 new CRS tests); in the browser, I-95 traced alignment guessed EPSG:2236;
+  geometry-test.xml took EPSG:2236 from the file; a test line through Daytona Speedway built from lat/lon
+  landed on the speedway in Esri imagery; on/off restores the ground plane; no console errors.
+- Not verified: `.prj` drop and model-only guess with a real file (no samples on this Mac); `.cdproj` save/open
+  of the new settings; single-file HTML export with the new modules.
 
 ### 2026-12-11 · Claude Code: handover doc + restored git
 - Added `HANDOVER.md` (full catch-up for new sessions) and pointed `CLAUDE.md` at it.

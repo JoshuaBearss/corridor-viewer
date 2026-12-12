@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { h, button, select, check, row, text, clear, modal, toast } from '../dom.js';
+import { h, button, select, check, row, text, clear, modal, toast, askConfirm } from '../dom.js';
 import { fmtNum, uid } from '../../core/util.js';
 import { fmtStation, parseStation, fmtLen } from '../../core/units.js';
 
@@ -23,7 +23,7 @@ export function alignmentsPanel(app) {
         color,
         h('span', { class: 'name', title: a.desc || a.name }, a.name),
         button('', () => frameAlignment(a), { cls: 'ghost icon small', iconName: 'frame', title: 'Zoom to alignment' }),
-        button('', () => { if (confirm(`Remove alignment ${a.name}?`)) app.removeAlignment(a.id); }, { cls: 'ghost icon small danger', iconName: 'trash', title: 'Remove' })));
+        button('', async () => { if (await askConfirm(`Remove alignment ${a.name} from the project?`, { title: 'Remove alignment', ok: 'Remove', danger: true })) app.removeAlignment(a.id); }, { cls: 'ghost icon small danger', iconName: 'trash', title: 'Remove' })));
       card.append(h('div', { class: 'sub' }, `${fmtStation(a.h.staStart, u)} → ${fmtStation(a.h.staEnd, u)} · ${fmtLen(a.h.length, u, 0)}${a.h.equations.length ? ` · ${a.h.equations.length} sta. eq.` : ''}`));
       const profOpts = [{ value: '-1', label: a.profiles.length ? '(none — follow the model surface)' : '(no profile — follows model surface)' },
         ...a.profiles.map((p, i) => ({ value: String(i), label: (p.surface ? 'Surface: ' : '') + p.name }))];

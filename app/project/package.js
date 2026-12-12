@@ -3,7 +3,7 @@
 
 import { zip, unzip, strToU8, strFromU8 } from 'fflate';
 import { downloadBlob, yieldUI, extOf } from '../core/util.js';
-import { toast } from '../ui/dom.js';
+import { toast, askConfirm } from '../ui/dom.js';
 import { importElements } from '../model/importer.js';
 
 export const FORMAT = 'corridor-viewer-project';
@@ -131,16 +131,15 @@ export async function openEmbeddedProject(app, el) {
 }
 
 export async function openPackageBytes(app, bytes, label) {
+  const replacing = !!(app.models.length || app.alignments.length);
+  if (replacing && !(await askConfirm('Replace the current project with the one being opened?', { title: 'Open project', ok: 'Replace' }))) return null;
   return app.run(`Opening ${label}`, async (p) => {
     p('Unpacking', 0.02);
     const files = await new Promise((res, rej) => unzip(bytes, (err, data) => (err ? rej(err) : res(data))));
     if (!files['project.json']) throw new Error('This file is not a Corridor Viewer project (project.json missing).');
     const pj = JSON.parse(strFromU8(files['project.json']));
     if (pj.format !== FORMAT) throw new Error('Unknown project format.');
-    if (app.models.length || app.alignments.length) {
-      if (!confirm('Replace the current project with the one being opened?')) return null;
-      resetApp(app);
-    }
+    if (replacing) resetApp(app);
     Object.assign(app.project, pj.project || {});
     app.bus.emit('project-changed');
     if (pj.origin) { app.coords.set(...pj.origin); }
@@ -209,6 +208,9 @@ function resetApp(app) {
   app.views = [];
   app.coords.origin = null;
   app.project.unitsFromFile = false;
+  app.aerial?.remove();
+  app.project.crs = null;
+  delete app.project.imagery;
   app.setActiveRoute(null);
 }
 
