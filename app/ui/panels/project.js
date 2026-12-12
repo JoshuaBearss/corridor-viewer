@@ -1,4 +1,4 @@
-import { h, button, select, check, range, row, num, text, clear, pickFiles, icon, toast } from '../dom.js';
+import { h, button, select, check, range, row, num, text, clear, pickFiles, icon, toast, askConfirm } from '../dom.js';
 import { fmtInt, fmtNum, esc } from '../../core/util.js';
 import { UNIT_INFO } from '../../core/units.js';
 import { ACCEPT } from '../shell.js';
@@ -23,14 +23,14 @@ export function projectPanel(app) {
       list.append(h('div', { class: 'item' }, vis,
         h('span', { class: 'name', title: m.fileName }, m.name),
         h('span', { class: 'meta' }, `${m.format === 'landxml-surface' ? 'TIN' : m.format.toUpperCase()} · ${fmtInt(m.stats.drawTriangles)} tris`),
-        button('', () => { if (confirm(`Remove ${m.name}?`)) app.removeModel(m.id); }, { cls: 'ghost icon small danger', iconName: 'trash', title: 'Remove' })));
+        button('', async () => { if (await askConfirm(`Remove ${m.name} from the project?`, { title: 'Remove model', ok: 'Remove', danger: true })) app.removeModel(m.id); }, { cls: 'ghost icon small danger', iconName: 'trash', title: 'Remove' })));
     }
     for (const s of app.sources) {
       const n = app.alignments.filter((a) => a.sourceId === s.id).length;
       list.append(h('div', { class: 'item' }, h('span', { class: 'swatch', style: { background: 'var(--align)' } }),
         h('span', { class: 'name', title: s.name }, s.name),
         h('span', { class: 'meta' }, `LandXML · ${n} alignment${n === 1 ? '' : 's'}`),
-        button('', () => { if (confirm(`Remove ${s.name} and its alignments?`)) app.removeSource(s.id); }, { cls: 'ghost icon small danger', iconName: 'trash', title: 'Remove' })));
+        button('', async () => { if (await askConfirm(`Remove ${s.name} and its alignments from the project?`, { title: 'Remove file', ok: 'Remove', danger: true })) app.removeSource(s.id); }, { cls: 'ghost icon small danger', iconName: 'trash', title: 'Remove' })));
     }
     if (list.children.length) filesBox.append(list);
 

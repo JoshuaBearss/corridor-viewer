@@ -155,7 +155,7 @@ export function modal(title, content, buttons = [{ label: 'Close' }]) {
     const foot = h('footer', null, buttons.map((b) => button(b.label, () => {
       if (b.onClick && b.onClick() === false) return;
       close(b.value ?? b.label);
-    }, { cls: b.primary ? 'primary' : '' })));
+    }, { cls: b.primary ? 'primary' : b.danger ? 'danger' : '' })));
     const box = h('div', { class: 'modal' }, h('header', null, h('span', { class: 'grow' }, title), button('', () => close(null), { cls: 'ghost icon', iconName: 'close', title: 'Close' })), h('div', { class: 'content' }, content), foot);
     const back = h('div', { class: 'modal-back' }, box);
     back.addEventListener('mousedown', (e) => { if (e.target === back) close(null); });
@@ -164,4 +164,13 @@ export function modal(title, content, buttons = [{ label: 'Close' }]) {
     const first = box.querySelector('input, select, textarea');
     if (first) first.focus();
   });
+}
+
+/**
+ * Yes/no question in the app's own dialog. Use instead of window.confirm(), which some browsers and
+ * embedded browser panes never show (they answer "Cancel" on their own, so the action silently fails).
+ */
+export async function askConfirm(message, { title = 'Please confirm', ok = 'OK', danger = false } = {}) {
+  const r = await modal(title, h('p', null, message), [{ label: 'Cancel', value: false }, { label: ok, value: true, primary: !danger, danger }]);
+  return r === true;
 }

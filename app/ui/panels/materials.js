@@ -1,4 +1,4 @@
-import { h, button, select, check, range, row, num, text, clear, section, pickFiles, toast } from '../dom.js';
+import { h, button, select, check, range, row, num, text, clear, section, pickFiles, toast, askConfirm } from '../dom.js';
 import { rgbToHex } from '../../core/util.js';
 import { cloneDefaultClasses } from '../../model/classes.js';
 import { sampleMedia, matchClassColor } from '../../tools/colormatch.js';
@@ -48,8 +48,8 @@ export function materialsPanel(app) {
     });
     classBox.append(list);
     classBox.append(h('div', { class: 'wrap', style: { marginTop: '8px' } },
-      button('Reset to defaults', () => {
-        if (!confirm('Reset all class colors and textures to the defaults?')) return;
+      button('Reset to defaults', async () => {
+        if (!(await askConfirm('Reset all class colors and textures to the defaults?', { title: 'Reset classes', ok: 'Reset', danger: true }))) return;
         mm.classes = cloneDefaultClasses();
         mm.adoptSourceTextures();
         mm.updateUniforms();

@@ -24,6 +24,14 @@ _Nothing in progress._
 
 ## Done log
 
+### 2026-12-11 · Claude Code: delete buttons did nothing in embedded browsers
+- Cause: removing files/alignments asked with `window.confirm()`. The Claude app's browser pane (and some embedded
+  browsers) never shows it and answers Cancel, so nothing was removed. New `askConfirm()` in `app/ui/dom.js` uses
+  the app's own dialog; replaced every `confirm()` (Project files, Alignments, Look ▸ Reset classes, opening a `.cdproj`
+  over a loaded project — that question now comes before the progress overlay). **Don't use `confirm/alert/prompt`.**
+- Browser-checked: remove model, remove LandXML, Cancel keeps the file, remove alignment, Reset classes. Not
+  clicked through: opening a `.cdproj` over a loaded project.
+
 ### 2026-12-11 · Claude Code: Place by points (models with local coordinates, no alignment needed)
 - Model ▸ **Place by points** (the old "Align to alignments" section, now shown even without alignments): pick a
   model point, then its real position by typing grid E/N(/Z), typing or pasting lat/long (converted with the
