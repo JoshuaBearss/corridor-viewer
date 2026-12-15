@@ -20,8 +20,9 @@ id_ed25519*
 .npmrc
 .netrc
 
-# Claude Code local settings (may hold personal permissions)
+# Claude Code local settings (may hold personal permissions or personal paths)
 .claude/settings.local.json
+.claude/launch.json
 
 # Generated test output (exported HTML, videos, frames)
 out/

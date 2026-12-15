@@ -29,8 +29,9 @@ This folder is shared by several Claude instances (Claude Code and Claude Cowork
 
 - Plain browser app: ES modules, no build step, no npm. Libraries (three.js, three-mesh-bvh, fflate)
   come from jsDelivr through the import map in `index.html`.
-- Run locally: `python -I dev/serve.py --port 5173 --samples "C:\Users\bears\OneDrive\Documents\claude"`
-  then open http://localhost:5173 (also defined in `.claude/launch.json` as `corridor-viewer`).
+- Run locally from this folder: `python -I dev/serve.py --port 5173 --samples ..` (the parent folder holds the sample
+  data, `i95\` and `p5\`), then open http://localhost:5173. Your local `.claude/launch.json` (gitignored, not in the
+  repo) has it as `corridor-viewer`. Keep personal paths out of committed files.
 - Tests: open http://localhost:5173/test/geom-test.html. The page title must read `PASS <n>`.
 - End users install nothing: they get a single `.html` file (Share button) or a `.cdproj` package (Save).
 - Code map: `app/geom` (LandXML, alignments, profiles, routes), `app/model` (FBX/OBJ import, material
