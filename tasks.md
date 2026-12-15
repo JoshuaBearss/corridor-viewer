@@ -12,8 +12,11 @@ _Nothing in progress._
 - [ ] Test the blank-viewer HTML (Share with nothing loaded) by double-clicking it from disk. Only the
       export step is tested so far.
 - [ ] Test live screen recording (WebM) in Tools ▸ Video recording. Only the smooth MP4 export is tested.
-- [ ] Load the real LandXML for I-95 and P5 when the user provides it. Check alignment/profile parsing,
-      registration of the model to the alignments, and driving at offsets.
+- [ ] Auto-fit a local-coordinate model to the alignments: search the horizontal shift where profile grades best
+      match the model's road surface (counts points within 0.25 ft; found the I-95 placement in about 2 s, see the Done log).
+      Add it as a button in Place by points, and maybe run it automatically instead of today's rough auto-placement.
+- [ ] Load the real P5 LandXML when the user provides it (I-95 done 2026-12-15).
+- [ ] LandXML gap warnings report only the first gap per alignment (BL_Ramp_D5 has two: 1.39 ft and 1.26 ft).
 - [ ] Test placement + Esri imagery with real ORD data (FBX in state plane + LandXML with `<CoordinateSystem>`).
       The I-95 sample FBX is in **local** coordinates and `test/data/i95-traced.xml` is shifted by a fake offset,
       so neither lands on the real site.
@@ -23,6 +26,20 @@ _Nothing in progress._
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-15 · Claude Code: real I-95 LandXML test + label declutter
+- `..\i95\I95Alignments.xml` (ORD 10.12, 11 alignments, no `<CoordinateSystem>`) loads in ~3 s with no errors. Every alignment
+  got its profile. CRS guessed EPSG:2236. One real geometry warning: BL_Ramp_D5 has gaps of 1.39 ft and 1.26 ft in the file itself.
+- `MODLRD_ARD_00-1.fbx` is in **local** XY, but its Z is already real elevation. The FBX header says Y-up, but the geometry
+  is Z-up (detection handles it). It is **not** mirrored or rotated: the fit to the real alignments needs 0° and no mirror.
+  App auto-placement was ~560 ft off and added a wrong +12.6 ft Z. The correct placement is a pure XY shift with Z 0. It was
+  found by searching where profile grades match the road surface: 97% of points on ramps A1/D1/D5 within 0.25 ft.
+  The shift values were given to the user in chat, not stored here (public repo).
+- Drove BL_RAMP_A1 in the driver view: eye on the pavement, HUD station/grade/curve data correct.
+- Fixed: station labels from many alignments piled up on screen. `AlignmentView._updateLabels` now declutters in screen space
+  (nearest first, overlapping labels hidden). Overview went to 5 readable labels, driver view to 9. Labels still show through
+  walls (no occlusion test). Tests: PASS 110.
+- Not verified: driving at offsets on this data; `.cdproj` save/reopen with this placement.
 
 ### 2026-12-11 · Claude Code: delete buttons did nothing in embedded browsers
 - Cause: removing files/alignments asked with `window.confirm()`. The Claude app's browser pane (and some embedded
