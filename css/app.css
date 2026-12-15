@@ -119,6 +119,10 @@ input[type=color] { width: 34px; height: 26px; padding: 1px; border: 1px solid v
 .badge.warn { background: rgba(245, 185, 66, 0.15); color: var(--warn); }
 .badge.good { background: rgba(79, 209, 139, 0.15); color: var(--good); }
 .badge.bad { background: rgba(255, 107, 94, 0.15); color: var(--bad); }
+.list.checks .item { align-items: flex-start; }
+.list.checks .item .badge { min-width: 18px; text-align: center; padding: 0 4px; margin-top: 1px; }
+.list.checks .item .name { white-space: normal; }
+.list.checks .item .detail { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
 .note { border-left: 3px solid var(--warn); background: rgba(245, 185, 66, 0.08); padding: 6px 8px; border-radius: 4px; color: #f2dfb5; font-size: 12px; margin: 6px 0; }
 .note.info { border-left-color: var(--accent); background: var(--accent-soft); color: #cfe2f7; }
 

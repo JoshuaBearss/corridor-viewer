@@ -11,6 +11,13 @@
 
 self.onmessage = async (ev) => {
   const msg = ev.data;
+  if (msg && msg.cmd === 'inflate') { // helper mode: this script also runs as a decompression helper
+    try {
+      const out = await inflate(new Uint8Array(msg.bytes));
+      self.postMessage({ type: 'inflated', rid: msg.rid, bytes: out.buffer }, [out.buffer]);
+    } catch (e) { self.postMessage({ type: 'inflated', rid: msg.rid, error: String((e && e.message) || e) }); }
+    return;
+  }
   if (!msg || msg.cmd !== 'parse') return;
   const ctx = new Ctx(msg.id);
   try {
@@ -19,6 +26,7 @@ self.onmessage = async (ev) => {
     else if (msg.format === 'obj') summary = await parseOBJ(msg.file, ctx, msg.options || {});
     else throw new Error('Unsupported format: ' + msg.format);
     ctx.flush();
+    summary.timings = Object.fromEntries(Object.entries(ctx.t).map(([k, v]) => [k, Math.round(v)]));
     self.postMessage({ type: 'done', id: msg.id, summary });
   } catch (e) {
     self.postMessage({ type: 'error', id: msg.id, message: String((e && e.message) || e) });
@@ -26,7 +34,9 @@ self.onmessage = async (ev) => {
 };
 
 class Ctx {
-  constructor(id) { this.id = id; this.batch = []; this.transfer = []; this.bytes = 0; this.last = 0; this.count = 0; }
+  constructor(id) { this.id = id; this.batch = []; this.transfer = []; this.bytes = 0; this.last = 0; this.count = 0; this.t = {}; }
+  /** Accumulate time spent in a named stage (reported in summary.timings, ms). */
+  time(key, t0) { this.t[key] = (this.t[key] || 0) + (performance.now() - t0); }
   progress(phase, frac) {
     const now = Date.now();
     if (now - this.last > 150 || frac >= 1) { this.last = now; self.postMessage({ type: 'progress', id: this.id, phase, frac }); }
@@ -101,7 +111,9 @@ function weld(P, N, n) {
 /** Build an element from per-corner arrays (3 corners per triangle). */
 function emitElement(ctx, name, material, color, texture, Pc, Nc, corners) {
   if (corners < 3) return;
+  const t0 = performance.now();
   const w = weld(Pc, Nc, corners);
+  ctx.time('weld', t0);
   const p = w.positions;
   let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, sum = 0;
   for (let i = 0; i < p.length; i += 3) {
@@ -128,6 +140,54 @@ function medianOf(arr) {
 // ------------------------------------------------------------------------------------------------
 // FBX
 // ------------------------------------------------------------------------------------------------
+
+/**
+ * Decompression spread over a few helper workers (this same script in helper mode): zlib inflate is most
+ * of an FBX parse and a worker uses one core. Small arrays and any helper failure fall back to inflating here.
+ */
+class InflatePool {
+  constructor(n) {
+    this.workers = []; this.load = []; this.pending = new Map(); this.rid = 0; this.broken = false;
+    if (n < 1 || typeof Worker !== 'function') return;
+    try {
+      for (let i = 0; i < n; i++) {
+        const w = new Worker(self.location.href, { name: 'cv-inflate' });
+        w.onmessage = (e) => this._done(e.data);
+        w.onerror = (e) => { e.preventDefault?.(); this._fail(i); };
+        this.workers.push(w); this.load.push(0);
+      }
+    } catch { this.close(); }
+  }
+  get size() { return this.broken ? 0 : this.workers.length; }
+  run(u8) {
+    if (!this.size || u8.length < 32768) return inflate(u8);
+    let i = 0;
+    for (let k = 1; k < this.load.length; k++) if (this.load[k] < this.load[i]) i = k;
+    const copy = u8.slice();
+    const rid = ++this.rid;
+    this.load[i] += u8.length;
+    return new Promise((res, rej) => {
+      this.pending.set(rid, { res, rej, i, src: u8 });
+      this.workers[i].postMessage({ cmd: 'inflate', rid, bytes: copy.buffer }, [copy.buffer]);
+    });
+  }
+  _done(m) {
+    const p = this.pending.get(m.rid);
+    if (!p) return;
+    this.pending.delete(m.rid);
+    this.load[p.i] -= p.src.length;
+    if (m.error) inflate(p.src).then(p.res, p.rej); // retry here before giving up
+    else p.res(new Uint8Array(m.bytes));
+  }
+  _fail() {
+    // a helper could not start (e.g. nested workers blocked): finish everything here
+    this.broken = true;
+    for (const [rid, p] of this.pending) { this.pending.delete(rid); inflate(p.src).then(p.res, p.rej); }
+    this.close();
+  }
+  close() { for (const w of this.workers) { try { w.terminate(); } catch { /* gone */ } } this.workers = []; }
+}
+
 async function inflate(u8) {
   const ds = new DecompressionStream('deflate');
   const stream = new Blob([u8]).stream().pipeThrough(ds);
@@ -361,12 +421,15 @@ async function parseFBX(file, ctx, options) {
   ctx.progress('Reading FBX structure', 0.02);
   const fbx = magic === 'Kaydara FBX Binary' ? parseBinaryFBX(buf) : parseAsciiFBX(new TextDecoder().decode(u8));
 
+  const cores = (self.navigator && self.navigator.hardwareConcurrency) || 2;
+  const pool = new InflatePool(options.inflateWorkers ?? Math.max(0, Math.min(4, cores - 1)));
+  ctx.inflateWorkers = pool.size;
   const getArray = async (prop, Type) => {
     if (!prop) return null;
     if (prop.ascii) return Type.from(prop.ascii);
     if (!prop.arr) return null;
     let bytes = u8.subarray(prop.off, prop.off + prop.clen);
-    bytes = prop.enc === 1 ? await inflate(bytes) : bytes.slice();
+    bytes = prop.enc === 1 ? await pool.run(bytes) : bytes.slice();
     switch (prop.arr) {
       case 'd': return new Float64Array(bytes.buffer, bytes.byteOffset, prop.len);
       case 'f': return new Float32Array(bytes.buffer, bytes.byteOffset, prop.len);
@@ -469,11 +532,21 @@ async function parseFBX(file, ctx, options) {
   }
   if (!jobs.length) throw new Error('No mesh geometry was found in this FBX file.');
 
-  // pass 1: robust origin from a sample of transformed vertices
+  // pass 1: robust origin from a sample of transformed vertices. The decompressed vertex arrays are kept
+  // for pass 2 (decompression is most of the parse time; doing it twice cost ~30%).
   const sx = [], sy = [], sz = [];
+  // All vertex arrays are queued at once so the helpers decompress them in parallel.
+  const vCache = new Map(), vUses = new Map();
+  for (const jb of jobs) {
+    vUses.set(jb.geoId, (vUses.get(jb.geoId) || 0) + 1);
+    if (!vCache.has(jb.geoId)) {
+      const pr = getArray(child(objects.get(jb.geoId), 'Vertices').props[0], Float64Array);
+      pr.catch(() => {}); // awaited below; avoid an unhandled-rejection report meanwhile
+      vCache.set(jb.geoId, pr);
+    }
+  }
   for (let j = 0; j < jobs.length; j++) {
-    const geo = objects.get(jobs[j].geoId);
-    const V = await getArray(child(geo, 'Vertices').props[0], Float64Array);
+    const V = await vCache.get(jobs[j].geoId);
     if (!V) continue;
     const W = worldOf(jobs[j].modelId);
     const stride = Math.max(1, Math.floor(V.length / 3 / 64)) * 3;
@@ -487,9 +560,28 @@ async function parseFBX(file, ctx, options) {
   }
   const origin = [Math.round(medianOf(sx)), Math.round(medianOf(sy)), Math.round(medianOf(sz))];
 
-  // pass 2: build elements
+  // pass 2: build elements. The arrays of the next few jobs are requested ahead so decompression in the
+  // helpers overlaps with triangulating the current job here.
+  const fetchJob = (j) => {
+    const geo = objects.get(jobs[j].geoId);
+    const ln = child(geo, 'LayerElementNormal'), lm = child(geo, 'LayerElementMaterial');
+    const ref = ln ? String((child(ln, 'ReferenceInformationType') || { props: [''] }).props[0]) : '';
+    const f = {
+      PVI: getArray(child(geo, 'PolygonVertexIndex').props[0], Int32Array),
+      N: ln && child(ln, 'Normals') ? getArray(child(ln, 'Normals').props[0], Float64Array) : null,
+      NI: ln && ref === 'IndexToDirect' && child(ln, 'NormalsIndex') ? getArray(child(ln, 'NormalsIndex').props[0], Int32Array) : null,
+      MA: lm && child(lm, 'Materials') ? getArray(child(lm, 'Materials').props[0], Int32Array) : null,
+    };
+    for (const pr of Object.values(f)) if (pr) pr.catch(() => {});
+    return f;
+  };
+  const ahead = new Map();
+  const AHEAD = Math.max(2, pool.size * 2);
   let tris = 0;
   for (let j = 0; j < jobs.length; j++) {
+    for (let q = j; q < Math.min(jobs.length, j + AHEAD); q++) if (!ahead.has(q)) ahead.set(q, fetchJob(q));
+    const fetched = ahead.get(j);
+    ahead.delete(j);
     const { geoId, modelId } = jobs[j];
     const geo = objects.get(geoId), model = objects.get(modelId);
     const modelName = cleanName(model.props[1]);
@@ -497,8 +589,11 @@ async function parseFBX(file, ctx, options) {
     let W = worldOf(modelId);
     const G = fbxGeometricMatrix(mp);
     if (G) W = M4.mul(W, G);
-    const V = await getArray(child(geo, 'Vertices').props[0], Float64Array);
-    const PVI = await getArray(child(geo, 'PolygonVertexIndex').props[0], Int32Array);
+    const V = await vCache.get(geoId);
+    const left = (vUses.get(geoId) || 1) - 1;
+    vUses.set(geoId, left);
+    if (left <= 0) vCache.delete(geoId); // instanced geometry keeps its vertices until its last use
+    const PVI = await fetched.PVI;
     if (!V || !PVI) continue;
     // transformed control points (rebased float32)
     const nv = V.length / 3;
@@ -513,10 +608,9 @@ async function parseFBX(file, ctx, options) {
     let NM = null, NI = null, nMap = '';
     const ln = child(geo, 'LayerElementNormal');
     if (ln && child(ln, 'Normals')) {
-      const raw = await getArray(child(ln, 'Normals').props[0], Float64Array);
+      const raw = await fetched.N;
       nMap = String((child(ln, 'MappingInformationType') || { props: [''] }).props[0]);
-      const ref = String((child(ln, 'ReferenceInformationType') || { props: [''] }).props[0]);
-      if (ref === 'IndexToDirect' && child(ln, 'NormalsIndex')) NI = await getArray(child(ln, 'NormalsIndex').props[0], Int32Array);
+      if (fetched.NI) NI = await fetched.NI;
       if (raw) {
         // normal matrix = inverse transpose of upper 3x3
         const inv = M4.inv(W);
@@ -535,7 +629,7 @@ async function parseFBX(file, ctx, options) {
     let MA = null, matAll = true;
     const lm = child(geo, 'LayerElementMaterial');
     if (lm && child(lm, 'Materials')) {
-      MA = await getArray(child(lm, 'Materials').props[0], Int32Array);
+      MA = await fetched.MA;
       matAll = String((child(lm, 'MappingInformationType') || { props: ['AllSame'] }).props[0]) === 'AllSame';
     }
     const modelMats = (childrenOf.get(modelId) || []).filter((c) => kindOf(c.id) === 'Material').map((c) => c.id);
@@ -555,31 +649,31 @@ async function parseFBX(file, ctx, options) {
       if (NI) idx = NI[idx];
       return 3 * idx;
     };
+    const tTri = performance.now();
+    // fan-triangulate each polygon (no per-triangle allocations: this loop runs millions of times)
     let poly = 0, start = 0;
-    const corners = [];
+    let lastSlot = -1, b = null;
+    const corner = (k) => { const r = PVI[k]; return r < 0 ? ~r : r; };
+    const put = (cp, pv) => {
+      b.P.push3(TP[3 * cp], TP[3 * cp + 1], TP[3 * cp + 2]);
+      if (NM) { const ni = normalFor(cp, pv, poly); b.N.push3(NM[ni], NM[ni + 1], NM[ni + 2]); }
+    };
     for (let k = 0; k < PVI.length; k++) {
-      const raw = PVI[k];
-      const last = raw < 0;
-      corners.push(last ? ~raw : raw);
-      if (!last) continue;
+      if (PVI[k] >= 0) continue;
+      // polygon = PVI[start..k]
       const slot = matAll ? (MA ? MA[0] : 0) : MA ? MA[poly] : 0;
-      const b = bucket(slot);
-      const c0 = corners[0];
-      for (let t = 1; t + 1 < corners.length; t++) {
-        const ids = [0, t, t + 1];
-        const cps = [c0, corners[t], corners[t + 1]];
-        if (cps[0] === cps[1] || cps[1] === cps[2] || cps[0] === cps[2]) continue;
-        for (let q = 0; q < 3; q++) {
-          const cp = cps[q];
-          b.P.push3(TP[3 * cp], TP[3 * cp + 1], TP[3 * cp + 2]);
-          if (NM) { const ni = normalFor(cp, start + ids[q], poly); b.N.push3(NM[ni], NM[ni + 1], NM[ni + 2]); }
-        }
+      if (slot !== lastSlot) { b = bucket(slot); lastSlot = slot; }
+      const c0 = corner(start);
+      for (let t = start + 1; t + 1 <= k; t++) {
+        const c1 = corner(t), c2 = corner(t + 1);
+        if (c0 === c1 || c1 === c2 || c0 === c2) continue;
+        put(c0, start); put(c1, t); put(c2, t + 1);
         b.n += 3;
       }
-      corners.length = 0;
       poly++;
       start = k + 1;
     }
+    ctx.time('triangulate', tTri);
     for (const [slot, b] of buckets) {
       const matId = modelMats[slot] ?? modelMats[0];
       const mi = matId ? matInfo(matId) : { name: '(no material)', color: null, texture: '' };
@@ -588,7 +682,8 @@ async function parseFBX(file, ctx, options) {
     }
     ctx.progress('Building elements', 0.2 + (0.8 * (j + 1)) / jobs.length);
   }
-  return { format: 'fbx', origin, header, elements: ctx.count, triangles: tris };
+  pool.close();
+  return { format: 'fbx', origin, header, elements: ctx.count, triangles: tris, inflateWorkers: ctx.inflateWorkers };
 }
 
 // ------------------------------------------------------------------------------------------------

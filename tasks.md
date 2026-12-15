@@ -5,16 +5,17 @@
 
 ## In progress
 
-_Nothing in progress._
+(nothing)
 
 ## Up next
 
 - [ ] Test the blank-viewer HTML (Share with nothing loaded) by double-clicking it from disk. Only the
-      export step is tested so far.
+      export step is tested so far. While there, load an FBX in it: from `file://` the FBX inflate helper workers
+      may be blocked (the worker then inflates by itself, slower but correct); only a blob-URL worker on localhost is tested.
+- [ ] Auto-fit follow-ups: the fit report isn't saved in `.cdproj` (a reopened model is `registered`, so no re-fit and no
+      report until "Run again"); models with no profiles get at most medium confidence (plan only) and are never auto-applied;
+      an alignment fully outside the model (I-95 SB here) only warns.
 - [ ] Test live screen recording (WebM) in Tools ▸ Video recording. Only the smooth MP4 export is tested.
-- [ ] Auto-fit a local-coordinate model to the alignments: search the horizontal shift where profile grades best
-      match the model's road surface (counts points within 0.25 ft; found the I-95 placement in about 2 s, see the Done log).
-      Add it as a button in Place by points, and maybe run it automatically instead of today's rough auto-placement.
 - [ ] Load the real P5 LandXML when the user provides it (I-95 done 2026-12-15).
 - [ ] LandXML gap warnings report only the first gap per alignment (BL_Ramp_D5 has two: 1.39 ft and 1.26 ft).
 - [ ] Test placement + Esri imagery with real ORD data (FBX in state plane + LandXML with `<CoordinateSystem>`).
@@ -26,6 +27,38 @@ _Nothing in progress._
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-15 · Claude Code: auto-fit placement with redundant checks + faster model loading
+- New `app/tools/autofit.js`: puts a model on the loaded alignments + profiles (plan shift, rotation, mirror/north flip,
+  units, vertical shift). Pavement triangles → 2.5 ft height raster; road-direction histograms (triangle edges) give
+  rotation + mirror; FFT cross-correlation of alignments vs pavement gives the shift (per orientation and plausible unit);
+  candidates are screened by how well the profiles follow the road surface (Gaussian score, per-alignment sqrt weights so
+  a long mainline can't outvote ramps), then a ±0.75° rotation scan and a local polish. Modes: `global` (local coordinates)
+  and `verify` (model already overlaps: searches ±30 ft around the current placement).
+- Checks listed in Model ▸ Align to alignments (badge + detail each): road surfaces, coordinates, up axis, rotation &
+  mirror (vs best other orientation), units, unique match, on the pavement, profile vs road surface, elevations (tZ snaps
+  back to 0/current within 0.2 ft), plan and elevation agree, repeatable (rival within 30 ft), each alignment, profiles that
+  match (≥2 alignments follow the surface for half their length), change. After applying, **ray casts through the app's own
+  `surfaceZ`** must find the surface the fit predicted, or the placement is reverted.
+- `fitDecision`: auto-apply only at **high** confidence and when clearly better than the current placement; otherwise a
+  toast and Apply / Undo / Run again / Check in place in the panel. Runs once per model on load (`_autoPlaceModels` →
+  `_queueFit`, one fit at a time). New `placement.mirror` (`axisRows` negates N) + Mirror checkbox; saved in `.cdproj`.
+- Loading: FBX inflate spread over helper workers (nested, falls back to inflating in place), parallel prefetch,
+  allocation-free triangulation (same output as before); `yieldUI` uses MessageChannel (setTimeout is throttled in
+  background tabs); `tiles.js` numeric tile keys + typed-array vertex renumbering (2× faster, identical output hash);
+  `cleanup()` with typed arrays (identical output on a synthetic test).
+- Verified: geom-test **PASS 122** (new: FFT vs DFT, correlation shift, orientation, synthetic interchange in local coords
+  and rotated 63° + mirrored + meters + Z 100 ft off, verify in place, verify after a 6 ft / 1 ft nudge, wrong roads refused).
+  App: I-95 FBX + LandXML auto-placed, high, ~1.2–1.8 s, same placement as the manual fit (ray check 92%); the I-95
+  Infraworks OBJ (other export, meters) placed high and agrees with the FBX (median 0.002 ft, 97% within 0.3 ft);
+  I-95 geometry rotated 37° + mirrored + meters placed high within 0.46 ft; P5 FBX + I-95 alignments (wrong project)
+  refused, low, 3 fails; P5 with no alignments: no fit, no errors; mirrored placement survives `.cdproj` save/reopen with no
+  re-fit (identical surface hits). Load A/B old vs new worker, same session: I-95 FBX 2.1 → 1.25 s; P5 FBX (174 MB)
+  3.6 → 2.2 s (fresh pages); P5 OBJ ~0.75 s both. Blob-URL worker (as in the single-file export) works with helpers.
+- Not verified: the single-file HTML opened from disk with an FBX (see Up next); the UI after a fit on a phone-size screen.
+- Gotchas: timings swing 2–3× with other load on this PC (an Unreal Editor process was running), so only compare A/B runs
+  made back to back. After editing `autofit.js`, reload the app page (a `?v=` import is a separate module). The test page
+  has no import map, so `autofit.js` must not import three.js. Placement values for the real I-95 site stay out of the repo.
 
 ### 2026-12-15 · Claude Code: real I-95 LandXML test + label declutter
 - `..\i95\I95Alignments.xml` (ORD 10.12, 11 alignments, no `<CoordinateSystem>`) loads in ~3 s with no errors. Every alignment

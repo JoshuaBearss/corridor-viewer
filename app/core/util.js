@@ -61,8 +61,22 @@ export function downloadBlob(blob, filename) {
 
 export const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-/** Yield to the event loop so the UI can repaint during long work. */
-export const yieldUI = () => new Promise((r) => setTimeout(r, 0));
+/**
+ * Yield to the event loop so the UI can repaint during long work. Uses a MessageChannel task: setTimeout(0) is
+ * clamped to >= 4 ms after a few nested calls and to ~1 s in background tabs, which made long loads idle.
+ */
+const yieldQueue = [];
+let yieldPort = null;
+export const yieldUI = () => new Promise((r) => {
+  if (typeof MessageChannel === 'undefined') { setTimeout(r, 0); return; }
+  if (!yieldPort) {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = () => { const f = yieldQueue.shift(); if (f) f(); };
+    yieldPort = ch.port2;
+  }
+  yieldQueue.push(r);
+  yieldPort.postMessage(0);
+});
 
 export function debounce(fn, ms) {
   let t = 0;
