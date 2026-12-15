@@ -170,15 +170,37 @@ export class AlignmentView {
     });
   }
 
+  /**
+   * Show station/name labels within range, then declutter on screen: nearest labels win and any label that
+   * would overlap one already placed is hidden (many alignments otherwise pile labels up on the horizon).
+   */
   _updateLabels(cam) {
     const p = cam.position;
+    const el = this.viewer.renderer.domElement;
+    const W = el.clientWidth || 1, H = el.clientHeight || 1;
     const v = new THREE.Vector3();
+    const cand = [];
     for (const it of this.items.values()) {
       if (!it.group.visible) continue;
-      for (const lb of it.labels) {
+      for (const lb of it.group.children) {
+        if (!lb.isCSS2DObject || !lb.element?.classList.contains('cv-label-sta') && !lb.userData.always) continue;
         lb.getWorldPosition(v);
-        lb.visible = v.distanceTo(p) < this.labelDistance;
+        const d = v.distanceTo(p);
+        lb.visible = false;
+        if (!lb.userData.always && d >= this.labelDistance) continue;
+        v.project(cam);
+        if (v.z > 1 || v.z < -1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue;
+        cand.push({ lb, d, x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H });
       }
+    }
+    cand.sort((a, b) => a.d - b.d);
+    const placed = [];
+    for (const c of cand) {
+      const w = (c.lb.element.textContent.length * 7 + 14) / 2, h = 11;
+      const hit = placed.some((q) => Math.abs(q.x - c.x) < q.w + w && Math.abs(q.y - c.y) < q.h + h);
+      if (hit) continue;
+      placed.push({ x: c.x, y: c.y, w, h });
+      c.lb.visible = true;
     }
   }
 
