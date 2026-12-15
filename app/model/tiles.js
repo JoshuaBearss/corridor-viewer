@@ -15,70 +15,89 @@ export function buildTiles(elements, o) {
   const size = o.tileSize;
   const buckets = new Map(); // key -> {parts: [{el, tris:Uint32Array, n}], major, detail}
 
-  // 1. assign triangles to tiles by centroid
+  // 1. assign triangles to tiles by centroid (numeric tile keys: no per-triangle strings)
+  const k3 = 1 / (3 * size); // tile = floor(centroid / size) = floor(sum of 3 corners / (3 size))
+  const cell = (v) => Math.max(-0x8000, Math.min(0x7fff, Math.floor(v * k3)));
   for (const el of elements) {
     if (el.excluded) continue;
     const P = el.positions, I = el.indices;
     const nt = I.length / 3;
     const local = new Map();
+    let lastKey = NaN, lastArr = null;
     for (let t = 0; t < nt; t++) {
       const a = 3 * I[3 * t], b = 3 * I[3 * t + 1], c = 3 * I[3 * t + 2];
-      const ca = (P[a + ia] + P[b + ia] + P[c + ia]) / 3, cb = (P[a + ib] + P[b + ib] + P[c + ib]) / 3;
-      const key = Math.floor(ca / size) + ',' + Math.floor(cb / size);
-      let arr = local.get(key);
+      const tx = cell(P[a + ia] + P[b + ia] + P[c + ia]), ty = cell(P[a + ib] + P[b + ib] + P[c + ib]);
+      const key = (tx + 0x8000) * 0x10000 + (ty + 0x8000);
+      let arr = key === lastKey ? lastArr : local.get(key);
       if (!arr) { arr = []; local.set(key, arr); }
       arr.push(t);
+      lastKey = key; lastArr = arr;
     }
     for (const [key, tris] of local) {
       let bk = buckets.get(key);
-      if (!bk) { bk = { parts: [] }; buckets.set(key, bk); }
+      if (!bk) { bk = { parts: [], key: `${Math.floor(key / 0x10000) - 0x8000},${(key % 0x10000) - 0x8000}` }; buckets.set(key, bk); }
       bk.parts.push({ el, tris });
     }
   }
 
   // 2. build each tile: major elements first, then detail (enables cheap distance LOD via drawRange)
-  const tiles = [];
-  for (const [key, bk] of buckets) {
-    bk.parts.sort((p, q) => (o.isDetail(p.el) ? 1 : 0) - (o.isDetail(q.el) ? 1 : 0));
+  // Vertex renumbering uses one shared stamp/local array pair (generation stamps) instead of a Map per piece;
+  // each piece keeps its unique vertices and the local index of every triangle corner until it is written.
+  const tiles = [], detail = new Map();
+  const isDetail = (el) => { let d = detail.get(el); if (d === undefined) { d = !!o.isDetail(el); detail.set(el, d); } return d; };
+  let maxV = 0;
+  for (const el of elements) if (!el.excluded) maxV = Math.max(maxV, el.positions.length / 3);
+  const stamp = new Int32Array(maxV), loc = new Int32Array(maxV);
+  let gen = 0;
+  for (const bk of buckets.values()) {
+    const key = bk.key;
+    bk.parts.sort((p, q) => (isDetail(p.el) ? 1 : 0) - (isDetail(q.el) ? 1 : 0));
     let nv = 0, ni = 0;
-    const remaps = [];
     for (const part of bk.parts) {
-      // count unique vertices for the piece
-      const I = part.el.indices;
-      const remap = new Map();
-      for (const t of part.tris) for (let k = 0; k < 3; k++) { const v = I[3 * t + k]; if (!remap.has(v)) remap.set(v, remap.size); }
-      remaps.push(remap);
-      nv += remap.size; ni += part.tris.length * 3;
+      // unique vertices of the piece in first-use order, and the local index of each triangle corner
+      const el = part.el, I = el.indices, nV = el.positions.length / 3;
+      const g = ++gen, tris = part.tris;
+      const uniq = new Int32Array(Math.min(nV, tris.length * 3)), corner = new Int32Array(tris.length * 3);
+      let nu = 0;
+      for (let q = 0, j = 0; q < tris.length; q++) {
+        const b = 3 * tris[q];
+        for (let k = 0; k < 3; k++, j++) {
+          const v = I[b + k];
+          if (stamp[v] !== g) { stamp[v] = g; loc[v] = nu; uniq[nu++] = v; }
+          corner[j] = loc[v];
+        }
+      }
+      part.uniq = uniq.subarray(0, nu);
+      part.corner = corner;
+      nv += nu; ni += corner.length;
     }
     const pos = new Float32Array(nv * 3), nrm = new Int8Array(nv * 3), cls = new Uint8Array(nv), src = new Uint8Array(nv * 3);
     const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
     let v0 = 0, i0 = 0, majorCount = 0;
     const pieces = [];
     const box = new THREE.Box3();
-    bk.parts.forEach((part, pi) => {
-      const el = part.el, remap = remaps[pi], P = el.positions, N = el.normals, I = el.indices;
+    for (const part of bk.parts) {
+      const el = part.el, uniq = part.uniq, corner = part.corner, P = el.positions, N = el.normals;
       const cId = el.hidden ? HIDDEN_CLASS_ID : o.classOf(el);
       const col = el.srcColor8 || [255, 255, 255];
-      for (const [v, lv] of remap) {
-        const d = 3 * (v0 + lv);
+      const nu = uniq.length;
+      for (let lv = 0; lv < nu; lv++) {
+        const v = uniq[lv], d = 3 * (v0 + lv);
         pos[d] = P[3 * v]; pos[d + 1] = P[3 * v + 1]; pos[d + 2] = P[3 * v + 2];
         if (N) { nrm[d] = N[3 * v]; nrm[d + 1] = N[3 * v + 1]; nrm[d + 2] = N[3 * v + 2]; }
-        cls[v0 + lv] = cId;
         src[d] = col[0]; src[d + 1] = col[1]; src[d + 2] = col[2];
       }
+      cls.fill(cId, v0, v0 + nu);
       const iStart = i0;
-      for (const t of part.tris) {
-        idx[i0++] = v0 + remap.get(I[3 * t]);
-        idx[i0++] = v0 + remap.get(I[3 * t + 1]);
-        idx[i0++] = v0 + remap.get(I[3 * t + 2]);
-      }
-      if (!N) computeNormals(pos, nrm, idx, iStart, i0, v0, v0 + remap.size);
-      const piece = { el, vStart: v0, vCount: remap.size, iStart, iCount: i0 - iStart, tile: null };
+      for (let j = 0; j < corner.length; j++) idx[i0++] = v0 + corner[j];
+      if (!N) computeNormals(pos, nrm, idx, iStart, i0, v0, v0 + nu);
+      const piece = { el, vStart: v0, vCount: nu, iStart, iCount: i0 - iStart, tile: null };
       pieces.push(piece);
       (el.pieces || (el.pieces = [])).push(piece);
-      if (!o.isDetail(el)) majorCount = i0;
-      v0 += remap.size;
-    });
+      if (!isDetail(el)) majorCount = i0;
+      v0 += nu;
+      part.uniq = part.corner = part.tris = null;
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3, true));

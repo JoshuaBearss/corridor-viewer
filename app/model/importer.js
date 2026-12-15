@@ -170,23 +170,25 @@ export function cleanup(layer) {
   // duplicates
   const seen = new Map();
   let dups = 0;
-  for (const el of els) {
-    if (el.excluded) { if (el.duplicateOf != null) dups++; continue; }
+  els.forEach((el, i) => {
+    if (el.excluded) { if (el.duplicateOf != null) dups++; return; }
     // ORD exports referenced files more than once ("Concrete__X.dgn", "Concrete_Ref-1_X.dgn"): same geometry, renamed material
     const key = el.fp + '|' + shortMaterialName(el.material);
-    if (seen.has(key)) { el.excluded = true; el.duplicateOf = seen.get(key); dups++; } else seen.set(key, els.indexOf(el));
-  }
-  // robust extents per axis from a vertex sample
-  const samples = [[], [], []];
+    if (seen.has(key)) { el.excluded = true; el.duplicateOf = seen.get(key); dups++; } else seen.set(key, i);
+  });
+  // robust extents per axis from a vertex sample (typed arrays: no per-sample allocations)
   const total = els.reduce((s, e) => s + (e.excluded ? 0 : e.positions.length / 3), 0);
   const step = Math.max(1, Math.floor(total / 300000));
+  const cap = Math.ceil(total / step) + els.length;
+  const samples = [new Float64Array(cap), new Float64Array(cap), new Float64Array(cap)];
+  let ns = 0;
   for (const el of els) {
     if (el.excluded) continue;
-    const P = el.positions;
-    for (let v = 0; v < P.length / 3; v += step) { samples[0].push(P[3 * v]); samples[1].push(P[3 * v + 1]); samples[2].push(P[3 * v + 2]); }
+    const P = el.positions, nv = P.length / 3;
+    for (let v = 0; v < nv; v += step) { samples[0][ns] = P[3 * v]; samples[1][ns] = P[3 * v + 1]; samples[2][ns] = P[3 * v + 2]; ns++; }
   }
   const lim = samples.map((arr, axis) => {
-    const s = Float64Array.from(arr).sort();
+    const s = arr.subarray(0, ns).sort();
     if (!s.length) return [-Infinity, Infinity];
     const vertical = axis === layer.vAxis;
     const lo = percentile(s, vertical ? 0.01 : 0.005), hi = percentile(s, vertical ? 0.99 : 0.995);
@@ -206,13 +208,13 @@ export function cleanup(layer) {
       const x = P[3 * v], y = P[3 * v + 1], z = P[3 * v + 2];
       return x >= lim[0][0] && x <= lim[0][1] && y >= lim[1][0] && y <= lim[1][1] && z >= lim[2][0] && z <= lim[2][1];
     };
-    const keep = [];
-    for (let t = 0; t < I.length; t += 3) if (ok(I[t]) && ok(I[t + 1]) && ok(I[t + 2])) keep.push(I[t], I[t + 1], I[t + 2]);
-    const before = I.length / 3;
-    removed += before - keep.length / 3;
+    const keep = new Uint32Array(I.length);
+    let nk = 0;
+    for (let t = 0; t < I.length; t += 3) if (ok(I[t]) && ok(I[t + 1]) && ok(I[t + 2])) { keep[nk++] = I[t]; keep[nk++] = I[t + 1]; keep[nk++] = I[t + 2]; }
+    removed += (I.length - nk) / 3;
     affected++;
-    el.indices = Uint32Array.from(keep);
-    if (!keep.length) { el.excluded = true; el.empty = true; continue; }
+    el.indices = keep.slice(0, nk);
+    if (!nk) { el.excluded = true; el.empty = true; continue; }
     const nb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
     for (const v of el.indices) for (let a = 0; a < 3; a++) { const c = P[3 * v + a]; if (c < nb[a]) nb[a] = c; if (c > nb[3 + a]) nb[3 + a] = c; }
     el.bbox = nb;

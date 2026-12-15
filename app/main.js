@@ -10,6 +10,7 @@ import { Coords } from './scene/coords.js';
 import { AlignmentView } from './scene/alignment-view.js';
 import { MaterialManager } from './model/material.js';
 import { importModel, MODEL_EXTENSIONS, cleanup } from './model/importer.js';
+import { autoFit, fitDecision, verifyWithRays } from './tools/autofit.js';
 import { ModelLayer } from './model/layer.js';
 import { parseLandXML } from './geom/landxml.js';
 import { HorizontalAlignment } from './geom/alignment.js';
@@ -256,9 +257,9 @@ export class App {
       toast(`Loaded ${layer.name}: ${s.drawTriangles.toLocaleString()} triangles in ${s.tiles} tiles${extra.length ? ' — ' + extra.join(', ') : ''}.`, 'good', 7000);
       if (layer.header.mtlMissing) toast(`The OBJ refers to "${layer.header.mtlMissing}", which wasn't loaded. Drop the .mtl together with the .obj for original colors.`, 'warn', 9000);
     }
+    layer.bvhReady = this._prepareBVH(layer);
     this._autoPlaceModels();
     this.bus.emit('models-changed');
-    this._prepareBVH(layer);
     if (!opts.silent && !opts.noFrame) this.frameAll();
     return layer;
   }
@@ -285,7 +286,7 @@ export class App {
     this.viewer.content.add(layer.root);
     if (this.coords.has()) layer.updateMatrix({ origin: this.coords.origin, units: this.project.units });
     this._refreshPickables();
-    this._prepareBVH(layer);
+    layer.bvhReady = this._prepareBVH(layer);
   }
 
   removeModel(id) {
@@ -438,9 +439,12 @@ export class App {
   }
 
   /**
-   * If a model and the alignments don't overlap at all, move the model roughly into place — unless the
-   * model's coordinates already fall inside the project coordinate system (then it is in its real place,
-   * e.g. a different section of the corridor, and is left alone).
+   * Place models on the alignments. A model whose coordinates don't overlap the alignments is first moved roughly
+   * into place (bounding boxes), then auto-fit runs every positioning check (app/tools/autofit.js) and applies the
+   * result when it is trustworthy. A model that already overlaps is checked in place ("verify"). Models whose
+   * coordinates and the alignments' both fall inside the project coordinate system are never moved far: they are
+   * in their real place (e.g. a different section of the corridor). Runs once per model; Model ▸ Align to
+   * alignments runs it again on request.
    */
   async _autoPlaceModels() {
     if (!this.alignments.length) return;
@@ -448,7 +452,7 @@ export class App {
     const geo = new Map();
     if (crs) {
       for (const m of this.models) {
-        if (m.registered || m.format === 'landxml-surface' || m.autoPlaced) continue;
+        if (m.registered || m.format === 'landxml-surface' || (m.autoPlaced && m.fitTried)) continue;
         const b = m.worldBounds();
         if (b) { try { geo.set(m, (await checkCRS(crs, b)).ok); } catch { /* offline: fall back to overlap test */ } }
       }
@@ -459,29 +463,121 @@ export class App {
     const span = Math.max(ab.maxE - ab.minE, ab.maxN - ab.minN, 100);
     let moved = false;
     for (const m of this.models) {
-      if (m.registered || m.format === 'landxml-surface' || m.autoPlaced) continue;
+      if (m.registered || m.format === 'landxml-surface') continue;
       const b = m.worldBounds();
       if (!b) continue;
       const overlapE = Math.min(b.maxE, ab.maxE) - Math.max(b.minE, ab.minE);
       const overlapN = Math.min(b.maxN, ab.maxN) - Math.max(b.minN, ab.minN);
-      if (overlapE > -span * 0.5 && overlapN > -span * 0.5) continue;
-      if (geo.get(m) && alignGeo) continue; // both are in real-world coordinates: leave the model where it is
-      const a = this.alignments[0], prof = this.profileOf(a);
-      const zA = prof ? prof.elevationAt(a.h.internalStation(a.h.length / 2)) : NaN;
-      const dE = (ab.minE + ab.maxE) / 2 - (b.minE + b.maxE) / 2;
-      const dN = (ab.minN + ab.maxN) / 2 - (b.minN + b.maxN) / 2;
-      m.placement.tE += dE;
-      m.placement.tN += dN;
-      if (Number.isFinite(zA)) m.placement.tZ += zA - (b.minZ + (b.maxZ - b.minZ) * 0.3);
-      m.autoPlaced = true;
-      m.updateMatrix({ origin: this.coords.origin, units: this.project.units });
-      const off = Math.hypot(dE, dN);
-      toast(`"${m.name}" and the alignments use different coordinates (about ${fmtNum(off, 0)} ${this.unitLabel} apart). The model was moved roughly into place — use Model ▸ Align to alignments to register it precisely.`, 'warn', 14000);
-      this.bus.emit('models-changed');
-      this._updateGround();
-      moved = true;
+      const apart = !(overlapE > -span * 0.5 && overlapN > -span * 0.5);
+      const real = !!(geo.get(m) && alignGeo); // both in real-world coordinates
+      if (apart && real) continue;
+      if (apart && !m.autoPlaced) {
+        const a = this.alignments[0], prof = this.profileOf(a);
+        const zA = prof ? prof.elevationAt(a.h.internalStation(a.h.length / 2)) : NaN;
+        m.placement.tE += (ab.minE + ab.maxE) / 2 - (b.minE + b.maxE) / 2;
+        m.placement.tN += (ab.minN + ab.maxN) / 2 - (b.minN + b.maxN) / 2;
+        if (Number.isFinite(zA)) m.placement.tZ += zA - (b.minZ + (b.maxZ - b.minZ) * 0.3);
+        m.autoPlaced = true;
+        m.updateMatrix({ origin: this.coords.origin, units: this.project.units });
+        this.bus.emit('models-changed');
+        this._updateGround();
+        moved = true;
+      }
+      if (!m.fitTried) {
+        m.fitTried = true;
+        this._queueFit(m, { mode: real ? 'verify' : apart ? 'global' : 'auto', auto: true });
+      }
     }
     if (moved && geo.size) this.frameAll(); // the move happened after the import already framed the view
+  }
+
+  /** Run auto-fits one at a time (each reads the whole model). */
+  _queueFit(layer, opts) {
+    this._fitChain = (this._fitChain || Promise.resolve())
+      .then(() => (this.models.includes(layer) ? this.autoFitModel(layer, opts) : null))
+      .catch((e) => console.error('auto-fit failed', e));
+    return this._fitChain;
+  }
+
+  /**
+   * Run the positioning checks for a model against the alignments and apply the result when it is trustworthy and
+   * better than the current placement (or always, with opts.force). The report stays on layer.fitReport for the
+   * Model panel. opts: { mode: 'auto' | 'global' | 'verify', force, auto (true when the app started it) }
+   */
+  async autoFitModel(layer, opts = {}) {
+    if (!this.alignments.length || !layer || layer.format === 'landxml-surface') return null;
+    const report = await this.run(`Placing ${layer.name} on the alignments`, (p) => autoFit(this, layer, { mode: opts.mode, onProgress: p }));
+    if (!report) return null;
+    layer.fitReport = report;
+    report.decision = fitDecision(report, { force: opts.force });
+    if (report.decision.apply) await this.applyFit(layer, { quiet: true });
+    this._announceFit(layer, report, opts);
+    this.bus.emit('models-changed');
+    return report;
+  }
+
+  /** Apply layer.fitReport's placement, then confirm it with ray casts on the displayed model (undone if that fails). */
+  async applyFit(layer, { quiet = false } = {}) {
+    const r = layer.fitReport;
+    if (!r?.placement) return;
+    const p = r.placement;
+    if (p.units !== layer.placement.units) layer.unitsAuto = false;
+    this.setPlacement(layer, { units: p.units, scale: p.scale, rotationDeg: p.rotationDeg, mirror: p.mirror, tE: p.tE, tN: p.tN, tZ: p.tZ });
+    layer.registered = true;
+    layer.autoPlaced = true;
+    r.applied = true;
+    r.reverted = false;
+    await layer.bvhReady;
+    const ray = await verifyWithRays(this, r);
+    if (ray.status === 'fail') {
+      this.setPlacement(layer, { ...r.previous });
+      layer.registered = false;
+      r.applied = false;
+      r.reverted = true;
+    }
+    if (r.mode === 'global' && r.applied && !['drive', 'look', 'vehicle'].includes(this.rig.mode)) this.frameAll();
+    if (!quiet) { this._announceFit(layer, r, {}); this.bus.emit('models-changed'); }
+  }
+
+  /** Put the model back where it was before the auto-fit was applied. */
+  undoFit(layer) {
+    const r = layer.fitReport;
+    if (!r?.applied) return;
+    r.applied = false;
+    layer.registered = false;
+    this.setPlacement(layer, { ...r.previous });
+    toast(`"${layer.name}" is back where it was before the auto-fit.`, 'info');
+  }
+
+  _announceFit(layer, r, opts) {
+    const u = this.unitLabel, name = layer.name, sec = (r.ms / 1000).toFixed(1);
+    const where = 'Model ▸ Align to alignments lists every check.';
+    if (!r.ok) {
+      const why = r.checks.find((c) => c.status === 'fail');
+      if (opts.auto && r.mode !== 'verify') toast(`"${name}" and the alignments use different coordinates. It was moved roughly into place; automatic placement wasn't possible${why ? ` (${why.detail})` : ''}. Use Model ▸ Align to alignments to register it with point pairs.`, 'warn', 14000);
+      else if (!opts.auto) toast(`Auto-fit couldn't run: ${why ? why.detail : 'unknown reason'}`, 'warn', 9000);
+      return;
+    }
+    const m = r.moved, pl = r.placement;
+    const parts = [`moved ${fmtNum(m.plan, m.plan > 100 ? 0 : 1)} ${u}`];
+    if (Math.abs(m.z) >= 0.05) parts.push(`${m.z > 0 ? 'raised' : 'lowered'} ${fmtNum(Math.abs(m.z), 2)} ${u}`);
+    if (Math.abs(pl.rotationDeg) >= 0.01 || Math.abs(m.rotation) >= 0.01) parts.push(`rotated ${fmtNum(pl.rotationDeg, 2)}°`);
+    if (pl.mirror && !r.previous.mirror) parts.push('mirrored');
+    if (pl.units !== r.previous.units) parts.push(`units ${pl.units}`);
+    const ray = r.checks.find((c) => c.key === 'ray');
+    if (r.reverted) {
+      toast(`Auto-fit for "${name}" failed its final check on the displayed model, so it was undone. ${ray ? ray.detail + ' ' : ''}Use point pairs in Model ▸ Align to alignments.`, 'warn', 14000);
+    } else if (r.applied) {
+      const warn = ray && ray.status !== 'pass';
+      toast(`Placed "${name}" on the alignments (${r.confidence} confidence, ${sec} s): ${parts.join(', ')}. ${warn ? 'The final surface check has a warning. ' : ''}${where}`, warn || r.confidence !== 'high' ? 'warn' : 'good', 12000);
+    } else if (r.decision?.confirmed) {
+      if (opts.auto && r.mode === 'verify') toast(`Checked "${name}" against the alignments: its placement is confirmed (${Math.round((r.current.elev ?? r.current.cover) * 100)}% of profile points on the road surface).`, 'good', 7000);
+      else if (!opts.auto) toast(`"${name}" is already in the right place (${r.decision.reason}). ${where}`, 'good', 8000);
+    } else if (r.mode === 'verify') {
+      toast(`"${name}" may be slightly off: a placement ${parts.join(', ')} fits the profiles better, but not certainly (${r.decision.reason}). Review it in Model ▸ Align to alignments.`, 'warn', 12000);
+    } else {
+      toast(`"${name}" uses different coordinates than the alignments. It was moved roughly into place, but the automatic fit isn't certain (${r.decision.reason}). Check it in Model ▸ Align to alignments: Apply the suggestion or add point pairs.`, 'warn', 14000);
+    }
   }
 
   /** Apply a new placement to a model and refresh everything that depends on the surface. */

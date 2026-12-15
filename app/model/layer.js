@@ -23,7 +23,7 @@ export class ModelLayer {
     this.elements = elements;
     this.header = header || {};
     this.source = source || null; // { file: Blob, companions: [{name, blob}] } for packaging
-    this.placement = { upAxis: 'z', units: 'usft', rotationDeg: 0, scale: 1, tE: 0, tN: 0, tZ: 0 };
+    this.placement = { upAxis: 'z', units: 'usft', rotationDeg: 0, scale: 1, tE: 0, tN: 0, tZ: 0, mirror: false };
     this.materialOverrides = {}; // material name -> class key
     this.elementOverrides = {}; // element index -> class key
     this.visible = true;
@@ -46,13 +46,19 @@ export class ModelLayer {
     return (u === 'same' ? 1 : unitScale(u, this.ctx.units)) * 1;
   }
 
-  /** Axis map from model file coordinates to [E, N, Z] (rows). */
-  axisRows() {
+  /**
+   * Axis map from model file coordinates to [E, N, Z] (rows). `mirror` (placement.mirror) flips north for
+   * exports whose plan is mirrored; three.js flips the triangle winding itself for a negative determinant.
+   */
+  axisRows(mirror = !!this.placement.mirror) {
+    let A;
     switch (this.placement.upAxis) {
-      case 'y': return [[1, 0, 0], [0, 0, -1], [0, 1, 0]];
-      case 'y-north': return [[1, 0, 0], [0, 0, 1], [0, 1, 0]];
-      default: return [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+      case 'y': A = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]; break;
+      case 'y-north': A = [[1, 0, 0], [0, 0, 1], [0, 1, 0]]; break;
+      default: A = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
     }
+    if (mirror) A[1] = A[1].map((v) => -v);
+    return A;
   }
 
   /** Local (rebased) model coordinates -> model [E,N,Z] in project units, before registration. */

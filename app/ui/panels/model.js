@@ -82,12 +82,18 @@ export function modelPanel(app) {
     body.append(row('Shift Z', num(+pl.tZ.toFixed(3), (v) => app.setPlacement(layer, { tZ: v })), h('span', { class: 'unit' }, u)));
     body.append(row('Rotation', num(+pl.rotationDeg.toFixed(5), (v) => rotateAboutCenter(layer, v)), h('span', { class: 'unit' }, '°')));
     body.append(row('Scale', num(+pl.scale.toFixed(7), (v) => scaleAboutCenter(layer, v)), h('span', { class: 'unit' }, '×')));
+    body.append(row('Mirror', h('label', { class: 'wrap', style: { alignItems: 'center' }, title: 'Flip north/south (some exports are mirrored)' },
+      check(!!pl.mirror, (v) => mirrorAboutCenter(layer, v)), 'flip north / south')));
     body.append(row('Nudge', h('div', { class: 'wrap' },
       button('W', () => nudge(-1, 0, 0), { cls: 'small' }), button('E', () => nudge(1, 0, 0), { cls: 'small' }),
       button('S', () => nudge(0, -1, 0), { cls: 'small' }), button('N', () => nudge(0, 1, 0), { cls: 'small' }),
       button('Down', () => nudge(0, 0, -1), { cls: 'small' }), button('Up', () => nudge(0, 0, 1), { cls: 'small' }), step)));
     body.append(h('div', { class: 'wrap', style: { marginTop: '6px' } },
-      button('Reset placement', () => { layer.registered = false; layer.autoPlaced = false; app.setPlacement(layer, { rotationDeg: 0, scale: 1, tE: 0, tN: 0, tZ: 0 }); app._autoPlaceModels(); }, { cls: 'small' })));
+      button('Reset placement', () => {
+        layer.registered = false; layer.autoPlaced = false; layer.fitTried = false; layer.fitReport = null;
+        app.setPlacement(layer, { rotationDeg: 0, scale: 1, tE: 0, tN: 0, tZ: 0, mirror: false });
+        app._autoPlaceModels();
+      }, { cls: 'small', title: 'Back to the file\'s own coordinates, then place it on the alignments again' })));
     return section('Placement', body, false);
   }
 
@@ -96,6 +102,14 @@ export function modelPanel(app) {
     const before = layer.modelToWorld(c);
     layer.placement.rotationDeg = deg;
     const after = layer.modelToWorld(c);
+    layer.registered = true;
+    app.setPlacement(layer, { tE: layer.placement.tE + before[0] - after[0], tN: layer.placement.tN + before[1] - after[1] });
+  }
+
+  function mirrorAboutCenter(layer, on) {
+    const before = layer.modelToWorld(layer.modelCenter());
+    layer.placement.mirror = !!on;
+    const after = layer.modelToWorld(layer.modelCenter());
     layer.registered = true;
     app.setPlacement(layer, { tE: layer.placement.tE + before[0] - after[0], tN: layer.placement.tN + before[1] - after[1] });
   }
@@ -149,11 +163,41 @@ export function modelPanel(app) {
     return box;
   }
 
+  /** Auto-fit: run it, see every check, apply or undo. */
+  function autoFitBlock(layer) {
+    const box = h('div', { class: 'autofit' });
+    const r = layer.fitReport;
+    const ICON = { pass: ['✓', 'good'], warn: ['!', 'warn'], fail: ['✕', 'bad'], info: ['i', ''] };
+    if (!r) box.append(h('p', { class: 'hint' }, 'Finds the model\'s position, rotation, mirroring, units and elevation from its road surfaces and the alignments\' profiles, and reports every check it makes.'));
+    else {
+      const conf = { high: 'good', medium: 'warn', low: 'bad' }[r.confidence] || '';
+      const state = !r.ok ? 'Could not run' : r.reverted ? 'Undone: failed the final check' : r.applied ? 'Applied' : r.decision?.confirmed ? `Not needed: ${r.decision.reason}` : `Not applied: ${r.decision?.reason || 'not run yet'}`;
+      box.append(h('div', { class: 'wrap', style: { alignItems: 'center', marginBottom: '4px' } },
+        r.ok ? h('span', { class: `badge ${conf}`, title: 'How certain the fit is' }, `${r.confidence} confidence`) : null,
+        h('span', { class: 'muted' }, state)));
+      const list = h('div', { class: 'list checks' });
+      for (const c of r.checks) {
+        const [ic, cls] = ICON[c.status] || ICON.info;
+        list.append(h('div', { class: 'item' }, h('span', { class: `badge ${cls}`, title: c.status }, ic),
+          h('div', { class: 'name' }, h('b', null, c.label), h('div', { class: 'detail' }, c.detail))));
+      }
+      box.append(list);
+      if (r.ok) box.append(h('div', { class: 'sub muted', style: { marginTop: '4px' } }, `Checked in ${fmtNum(r.ms / 1000, 1)} s · ${fmtInt(r.stats.samples)} alignment points · ${fmtInt(r.stats.triangles)} pavement triangles`));
+    }
+    box.append(h('div', { class: 'wrap', style: { marginTop: '6px' } },
+      button(r ? 'Run again' : 'Auto-fit to alignments', () => app.autoFitModel(layer, { mode: 'global' }), { cls: 'small primary', title: 'Search all positions, rotations and mirroring' }),
+      r?.ok && !r.applied && r.placement ? button('Apply', () => app.applyFit(layer), { cls: 'small', title: 'Use this placement anyway' }) : null,
+      r?.applied ? button('Undo', () => app.undoFit(layer), { cls: 'small', title: 'Back to the placement before the auto-fit' }) : null,
+      r?.applied || layer.registered ? button('Check in place', () => app.autoFitModel(layer, { mode: 'verify' }), { cls: 'small', title: 'Re-run the checks around the current placement' }) : null));
+    return box;
+  }
+
   function registrationSection(layer) {
     const reg = regFor(layer);
     const body = h('div');
     const draw = () => {
       clear(body);
+      if (app.alignments.length) body.append(autoFitBlock(layer), h('h4', null, 'Or by point pairs'));
       body.append(h('p', { class: 'hint' }, app.alignments.length
         ? 'Exports from OpenRoads often use different coordinates than the LandXML. Pick a spot on the model, then the same spot on an alignment, the aerial photo, or by its coordinates (2+ pairs, far apart). One pair fixes the shift only.'
         : 'Put a model with local coordinates in its real place: pick a spot on the model, then type that spot\'s real coordinates (grid or lat/long) or click it on the aerial photo. One pair moves the model; a second pair far from the first also fixes its rotation.'));
@@ -265,7 +309,8 @@ export function modelPanel(app) {
       layer.updateMatrix({ origin: app.coords.origin || [0, 0, 0], units: app.units });
       app._refreshPickables();
       app._updateGround();
-      await app._prepareBVH(layer);
+      layer.bvhReady = app._prepareBVH(layer);
+      await layer.bvhReady;
     });
     app.bus.emit('models-changed');
     app.viewer.invalidate();

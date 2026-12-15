@@ -140,6 +140,153 @@ for (const [t, exp] of [['29.18512, -81.13702', [29.18512, -81.13702]], ['29.185
   log(`${ok ? 'PASS' : 'FAIL'} parseLatLon "${t}" -> ${JSON.stringify(got)}`, ok ? 'ok' : 'bad');
 }
 
+// ---------------------------------------------------------------------------------------------
+// Auto-fit (model placement): FFT, direction matching, and end-to-end fits of synthetic roads
+// ---------------------------------------------------------------------------------------------
+{
+  const { fft1d, correlate, fftOfGrid, orientationCorrelation, smoothCircular, autoFit, fitDecision } = await import('../app/tools/autofit.js');
+  const { HorizontalAlignment, LineEl, ArcEl } = await import('../app/geom/alignment.js');
+  const { VerticalProfile } = await import('../app/geom/profile.js');
+  const { unitScale } = await import('../app/core/units.js');
+  const ok = (cond, msg) => { cond ? passes++ : fails++; log(`${cond ? 'PASS' : 'FAIL'} ${msg}`, cond ? 'ok' : 'bad'); };
+
+  // FFT against a plain DFT
+  {
+    const n = 16, re = new Float64Array(n), im = new Float64Array(n), x = [];
+    for (let i = 0; i < n; i++) { x.push(Math.sin(i * 1.3) + (i % 3)); re[i] = x[i]; }
+    fft1d(re, im, n);
+    let err = 0;
+    for (let k = 0; k < n; k++) {
+      let r = 0, q = 0;
+      for (let j = 0; j < n; j++) { r += x[j] * Math.cos((-2 * Math.PI * j * k) / n); q += x[j] * Math.sin((-2 * Math.PI * j * k) / n); }
+      err = Math.max(err, Math.hypot(re[k] - r, im[k] - q));
+    }
+    check('autofit: FFT matches a plain DFT', err, 0, 1e-9);
+  }
+  // 2D correlation finds a known shift
+  {
+    const wM = 40, hM = 30, M = new Uint8Array(wM * hM), A = new Uint8Array(8 * 8);
+    const pts = [[1, 1], [5, 2], [2, 6], [7, 7], [3, 4]];
+    for (const [x, y] of pts) { A[y * 8 + x] = 1; M[(y + 17) * wM + (x + 9)] = 1; }
+    const nx = 64, ny = 64, C = correlate(fftOfGrid(M, wM, hM, nx, ny), A, 8, 8, nx, ny);
+    let bi = 0;
+    for (let i = 1; i < C.length; i++) if (C[i] > C[bi]) bi = i;
+    ok(bi % nx === 9 && Math.floor(bi / nx) === 17 && Math.round(C[bi]) === pts.length, `autofit: correlation peak at shift (${bi % nx}, ${Math.floor(bi / nx)}), expected (9, 17)`);
+  }
+  // road directions: a rotated (and a mirrored) histogram is found
+  {
+    const hM = new Float64Array(180);
+    hM[10] = 5; hM[100] = 3; hM[55] = 2;
+    const rot = (h, t, mir) => { const o = new Float64Array(180); for (let b = 0; b < 180; b++) o[(((mir ? -b : b) + t) % 180 + 180) % 180] += h[b]; return o; };
+    const peak = (S) => S.indexOf(Math.max(...S));
+    const S1 = orientationCorrelation(smoothCircular(rot(hM, 37, false)), smoothCircular(hM), false);
+    const S2 = orientationCorrelation(smoothCircular(rot(hM, 37, true)), smoothCircular(hM), true);
+    ok(peak(S1) === 37 && peak(S2) === 37, `autofit: road directions give rotation ${peak(S1)}° and mirrored ${peak(S2)}° (expected 37°)`);
+  }
+
+  // synthetic interchange: three roads with profiles (world coordinates, US ft)
+  const arcAfter = (line, R, dir, deg) => {
+    const o = {}; line.eval(line.length, o);
+    const nx = -Math.sin(o.theta) * dir, ny = Math.cos(o.theta) * dir;
+    return new ArcEl([o.x, o.y], [o.x + nx * R, o.y + ny * R], dir, (R * deg * Math.PI) / 180);
+  };
+  const lineAfter = (el, L) => { const o = {}; el.eval(el.length, o); return new LineEl([o.x, o.y], [o.x + L * Math.cos(o.theta), o.y + L * Math.sin(o.theta)]); };
+  const dirLine = (p, deg, L) => new LineEl(p, [p[0] + L * Math.cos((deg * Math.PI) / 180), p[1] + L * Math.sin((deg * Math.PI) / 180)]);
+  const mk = (name, elements, pvis) => {
+    const h = new HorizontalAlignment({ name, staStart: 1000, elements });
+    const prof = new VerticalProfile({ name, pvis: pvis.map((p) => ({ ...p, sta: p.sta + 1000 })) });
+    return { id: name, name, h, profiles: [prof], profileIndex: 0 };
+  };
+  const a1 = dirLine([10000, 20000], 30, 1500), a2 = arcAfter(a1, 1500, 1, 40), a3 = lineAfter(a2, 800);
+  const b1 = dirLine([11400, 19900], 110, 2200);
+  const c1 = new ArcEl([11300, 20300], [11300 + 300 * Math.cos(-0.5), 20300 + 300 * Math.sin(-0.5)], 1, 1309);
+  const roads = [
+    mk('A', [a1, a2, a3], [{ sta: 0, elev: 50 }, { sta: 1600, elev: 82, kind: 'para', L: 600 }, { sta: 3347, elev: 60 }]),
+    mk('B', [b1], [{ sta: 0, elev: 75 }, { sta: 1100, elev: 58, kind: 'para', L: 500 }, { sta: 2200, elev: 71 }]),
+    mk('C', [c1], [{ sta: 0, elev: 60 }, { sta: 1309, elev: 92 }]),
+  ];
+  const classes = cloneDefaultClasses();
+  const ci = (key) => classes.findIndex((c) => c.key === key);
+  // a model of the roads: 48 ft wide, crowned 2% each way, plus a sod plane; built in model coordinates from a
+  // "true" placement T (world = R(rot) * mirror * k * model + t), so the fit has to find T again
+  const buildModel = (alignments, T) => {
+    const k = unitScale(T.units, 'usft'), r = (T.rotationDeg * Math.PI) / 180, c = Math.cos(-r), s = Math.sin(-r);
+    const toM = (E, N, Z) => { const dx = E - T.tE, dy = N - T.tN; let x = (c * dx - s * dy) / k, y = (s * dx + c * dy) / k; if (T.mirror) y = -y; return [x, y, (Z - T.tZ) / k]; };
+    const els = [];
+    for (const a of alignments) {
+      const P = [], I = [], o = {}, prof = a.profiles[0];
+      const n = Math.ceil(a.h.length / 10);
+      for (let i = 0; i <= n; i++) {
+        const sa = (a.h.length * i) / n;
+        a.h.evaluate(sa, o);
+        const z = prof.elevationAt(a.h.internalStation(sa)), lx = -Math.sin(o.theta), ly = Math.cos(o.theta);
+        for (const off of [24, 0, -24]) P.push(...toM(o.x + lx * off, o.y + ly * off, z - 0.02 * Math.abs(off)));
+        if (i) { const b = 3 * (i - 1), q = 3 * i; I.push(b, b + 1, q, b + 1, q + 1, q, b + 1, b + 2, q + 1, b + 2, q + 2, q + 1); }
+      }
+      els.push({ positions: Float32Array.from(P), indices: Uint32Array.from(I), cls: ci('asphalt') });
+    }
+    const g = [toM(9000, 19000, 30), toM(13000, 19000, 30), toM(13000, 23000, 30), toM(9000, 23000, 30)].flat();
+    els.push({ positions: Float32Array.from(g), indices: Uint32Array.from([0, 1, 2, 0, 2, 3]), cls: ci('sod') });
+    return els;
+  };
+  class TestLayer { // the parts of ModelLayer that the fit uses (ModelLayer itself needs three.js)
+    constructor(elements, units) {
+      Object.assign(this, { id: 'test', elements, origin: [0, 0, 0], header: {}, format: 'obj', coordsLocal: true });
+      this.placement = { upAxis: 'z', units, rotationDeg: 0, scale: 1, tE: 0, tN: 0, tZ: 0, mirror: false };
+    }
+    get k() { return unitScale(this.placement.units, 'usft'); }
+    axisRows(mirror = !!this.placement.mirror) { const A = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]; if (mirror) A[1] = A[1].map((v) => -v); return A; }
+    modelToWorld(m) { const pl = this.placement, r = (pl.rotationDeg * Math.PI) / 180, s = pl.scale || 1, c = Math.cos(r) * s, sn = Math.sin(r) * s; return [c * m[0] - sn * m[1] + pl.tE, sn * m[0] + c * m[1] + pl.tN, s * m[2] + pl.tZ]; }
+    localToWorld(p) { const A = this.axisRows(), k = this.k; return this.modelToWorld([0, 1, 2].map((i) => k * (A[i][0] * p[0] + A[i][1] * p[1] + A[i][2] * p[2]))); }
+  }
+  const fakeApp = (alignments) => ({ alignments, units: 'usft', unitLabel: 'ft', materials: { classes }, profileOf: (a) => a.profiles[a.profileIndex] });
+  // error of a placement: where model vertices land vs where they belong
+  const placeErr = (layer, placement, T) => {
+    const truth = new TestLayer(layer.elements, T.units); Object.assign(truth.placement, T);
+    const test = new TestLayer(layer.elements, placement.units); Object.assign(test.placement, placement);
+    let h = 0, v = 0;
+    for (const el of layer.elements.slice(0, -1)) for (let i = 0; i < el.positions.length; i += 90) {
+      const p = [el.positions[i], el.positions[i + 1], el.positions[i + 2]], a = truth.localToWorld(p), b = test.localToWorld(p);
+      h = Math.max(h, Math.hypot(a[0] - b[0], a[1] - b[1])); v = Math.max(v, Math.abs(a[2] - b[2]));
+    }
+    return { h, v };
+  };
+  const cases = [
+    { name: 'local coordinates (shift only)', T: { units: 'usft', rotationDeg: 0, mirror: false, tE: 9500, tN: 19400, tZ: 0 }, read: 'usft' },
+    { name: 'rotated 63°, mirrored, meters, Z off by 100 ft', T: { units: 'm', rotationDeg: 63, mirror: true, tE: 4000, tN: 25000, tZ: 100 }, read: 'usft' },
+  ];
+  for (const cs of cases) {
+    const layer = new TestLayer(buildModel(roads, cs.T), cs.read);
+    const t0 = performance.now();
+    const r = await autoFit(fakeApp(roads), layer, { mode: 'global' });
+    const e = r.placement ? placeErr(layer, r.placement, cs.T) : { h: Infinity, v: Infinity };
+    const d = fitDecision(r);
+    ok(r.ok && e.h < 0.5 && e.v < 0.25, `autofit ${cs.name}: max error ${e.h.toFixed(2)} ft plan, ${e.v.toFixed(2)} ft vertical (${Math.round(performance.now() - t0)} ms)`);
+    ok(r.placement?.units === cs.T.units && r.placement?.mirror === cs.T.mirror, `autofit ${cs.name}: units ${r.placement?.units}, mirror ${r.placement?.mirror}`);
+    ok(r.confidence === 'high' && d.apply, `autofit ${cs.name}: confidence ${r.confidence}, apply ${d.apply} (${d.reason})${r.confidence === 'high' ? '' : ' — ' + r.checks.filter((c) => c.status !== 'pass' && c.status !== 'info').map((c) => c.label + ': ' + c.detail).join(' | ')}`);
+    if (cs === cases[0]) {
+      // check in place: already right -> nothing to do
+      Object.assign(layer.placement, r.placement);
+      const v = await autoFit(fakeApp(roads), layer, { mode: 'verify' });
+      const dv = fitDecision(v);
+      ok(!dv.apply && dv.confirmed, `autofit verify at the right place: apply ${dv.apply}, ${dv.reason}`);
+      // shifted 6 ft sideways and 1 ft up -> found again
+      layer.placement.tE += 6; layer.placement.tZ += 1;
+      const w = await autoFit(fakeApp(roads), layer, { mode: 'verify' });
+      const ew = placeErr(layer, w.placement, cs.T);
+      ok(w.mode === 'verify' && ew.h < 0.5 && ew.v < 0.25 && fitDecision(w).apply, `autofit verify after a 6 ft / 1 ft nudge: error ${ew.h.toFixed(2)} ft plan, ${ew.v.toFixed(2)} ft vertical, apply ${fitDecision(w).apply} (${fitDecision(w).reason}, ${w.confidence})${fitDecision(w).apply ? '' : ' — ' + w.checks.filter((c) => c.status !== 'pass' && c.status !== 'info').map((c) => c.label + ': ' + c.detail).join(' | ')}`);
+    }
+  }
+  // a model of other roads must not be placed confidently
+  {
+    const other = [mk('X', [dirLine([10200, 20500], 75, 1800)], [{ sta: 0, elev: 40 }, { sta: 1800, elev: 70 }]), mk('Y', [dirLine([10000, 21500], -15, 1600)], [{ sta: 0, elev: 66 }, { sta: 1600, elev: 51 }])];
+    const layer = new TestLayer(buildModel(other, { units: 'usft', rotationDeg: 0, mirror: false, tE: 9000, tN: 19000, tZ: 0 }), 'usft');
+    const r = await autoFit(fakeApp(roads), layer, { mode: 'global' });
+    const d = fitDecision(r);
+    ok(!d.apply, `autofit refuses a model of other roads: confidence ${r.confidence}, apply ${d.apply} (${d.reason})${d.apply ? ' — ' + r.checks.map((c) => c.status + ' ' + c.label + ': ' + c.detail).join(' | ') : ''}`);
+  }
+}
+
 log(`\n${passes} passed, ${fails} failed`, fails ? 'bad' : 'ok');
 document.title = fails ? `FAIL ${fails}` : `PASS ${passes}`;
 </script>
