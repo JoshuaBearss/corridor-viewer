@@ -30,7 +30,7 @@ A browser app for the user's engineering team and their clients to view 3D roadw
 
 | What | Where |
 |---|---|
-| Source + shared log | this folder (`C:\Users\bears\OneDrive\Documents\claude\3D-Roadway-Visualization`, OneDrive-synced) |
+| Source + shared log | this folder (`Documents\claude\3D-Roadway-Visualization` in the user's OneDrive) |
 | Git repo | github.com/JoshuaBearss/corridor-viewer, branch `main`. **Now public** (the user changed it on 2026-12-10). |
 | Live site | GitHub Pages: https://joshuabearss.github.io/corridor-viewer/ (built from `main` /root). A custom domain was tried and then removed. Not yet checked in a browser. |
 | Sample data (not in git) | `..\i95\` (I-95 at US-1: `MODLRD_ARD_00-1.fbx`, InfraWorks OBJ, CE videos, `CivilEngine_Default_BasicRender_(17).png`) and `..\p5\` (`IM_Export.obj/.mtl`, `MODLRDiTwin01.fbx`, `P5.ce`) |
@@ -43,8 +43,8 @@ build step. Commits use the GitHub noreply email (already set in this repo's git
 
 ## 3. Run and test
 
-- Dev server: the `corridor-viewer` entry in `.claude/launch.json`, or
-  `python -I dev/serve.py --port 5173 --samples "C:\Users\bears\OneDrive\Documents\claude"`.
+- Dev server: the `corridor-viewer` entry in your local `.claude/launch.json` (gitignored; create it if missing), or
+  from this folder `python -I dev/serve.py --port 5173 --samples ..` (the parent folder holds the sample data).
   - Maps `/samples/...` to the sample folder, supports Range requests, and has a dev-only `PUT /__out/<name>`
     that writes into `out\` (used by tests to save exports).
 - Handy URL params: `?model=/samples/i95/MODLRD_ARD_00-1.fbx`, `?landxml=/test/data/i95-traced.xml`,

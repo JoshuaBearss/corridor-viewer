@@ -22,11 +22,20 @@
       The I-95 sample FBX is in **local** coordinates and `test/data/i95-traced.xml` is shifted by a fake offset,
       so neither lands on the real site.
 - [ ] Optional: reproject between different coordinate systems (today a mismatch only warns).
-- [ ] Check the GitHub Pages site (https://joshuabearss.github.io/corridor-viewer/) loads and works.
 - [ ] Ask the user: keep `test/data/i95-traced.*` (traced from the I-95 model) in the now-public repo?
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-15 · Claude Code: site redeployed; personal path out of the repo
+- The user asked to redeploy the site: merged PR #2 then PR #3 into `main` (on the user's explicit yes; the standing rule
+  is still that the user merges). Pages built `1bea803`. Live site checked: `test/geom-test.html` PASS 122, app starts with
+  no console errors and serves the new auto-fit code. (The Pages build for the in-between commit shows "failed"; it was
+  superseded 9 s later and doesn't matter.)
+- `.claude/launch.json` held the user's local folder path and was public: untracked it and gitignored it (the local
+  file stays). Replaced the same path in `CLAUDE.md`, `HANDOVER.md` and an old log line; the dev server now runs with
+  `--samples ..` from this folder (tested: sample files and range requests served). The path is still in older commits.
+- I-95 example files stay off GitHub (the user decided, 2026-12-15).
 
 ### 2026-12-15 · Claude Code: auto-fit placement with redundant checks + faster model loading
 - New `app/tools/autofit.js`: puts a model on the loaded alignments + profiles (plan shift, rotation, mirror/north flip,
@@ -124,7 +133,7 @@
 - Installed Git and GitHub CLI (winget). Signed in as JoshuaBearss.
 - Created private repo github.com/JoshuaBearss/corridor-viewer and pushed `main`. Commits use the GitHub noreply email.
 - Added `.gitignore` (secrets, keys, tokens, client model data, `out/`), `CLAUDE.md` (handoff rules), and this file.
-- Moved the project into `C:\Users\bears\OneDrive\Documents\claude\3D-Roadway-Visualization`.
+- Moved the project into `Documents\claude\3D-Roadway-Visualization` (OneDrive).
 
 ### 2026-12-09 · Claude Code: built Corridor Viewer v1
 - Built the whole app: FBX/OBJ import (web worker, tiles, BVH picking), LandXML alignments and profiles,
