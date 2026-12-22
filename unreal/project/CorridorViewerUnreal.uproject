@@ -1,0 +1,16 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.9",
+	"Category": "",
+	"Description": "Renders Corridor Viewer scenes: 360° images and Pixel Streaming",
+	"DisableEnginePluginsByDefault": true,
+	"Plugins": [
+		{ "Name": "PythonScriptPlugin", "Enabled": true },
+		{ "Name": "EditorScriptingUtilities", "Enabled": true },
+		{ "Name": "Interchange", "Enabled": true },
+		{ "Name": "InterchangeAssets", "Enabled": true },
+		{ "Name": "InterchangeEditor", "Enabled": true },
+		{ "Name": "Volumetrics", "Enabled": true },
+		{ "Name": "PixelStreaming2", "Enabled": true }
+	]
+}

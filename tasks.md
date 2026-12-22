@@ -9,6 +9,12 @@
 
 ## Up next
 
+- [ ] **Run the Unreal 360° renders** (`unreal/render-360.ps1`): not completed yet. This PC had too little free memory with the
+      user's other Unreal project and a game open. Needs ~8 GB free. Then check: glTF axes (log prints the scene bounds),
+      exposure, seams, leaf cutouts, vertex colors. Planned views: US-1 at the I-95 crossing, entrances of ramps A1, A2 and D5.
+- [ ] **Try Pixel Streaming** (`unreal/stream-event.ps1`): never run. Needs the user's OK for the download (Epic's web server, Node.js).
+- [ ] Optional: UE 5.9 has an *experimental* web (WebAssembly/WebGPU) export. It makes a set of files for a web server, so it
+      wouldn't replace the single HTML; untested here.
 - [ ] Test the blank-viewer HTML (Share with nothing loaded) by double-clicking it from disk. Only the
       export step is tested so far. While there, load an FBX in it: from `file://` the FBX inflate helper workers
       may be blocked (the worker then inflates by itself, slower but correct); only a blob-URL worker on localhost is tested.
@@ -26,6 +32,26 @@
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-21 · Claude Code: realistic graphics, scenery, 360° views, Unreal scripts
+- Graphics: `app/scene/post.js` (contact shading: half-resolution AO from the log depth on a 4x MSAA HDR target; skipped in Fast
+  quality), clouds and a sharp 1024 px sky cube (was the blurred PMREM), sun shadows **on by default** with an area that follows
+  camera height, relief/anti-repeat/weathering in `material.js` (`uDetail`, `uFeet`, program key `cv-road-v2`), ground plane variation.
+  Toggles in Project ▸ Display, saved with the project; older projects keep their saved shadow setting.
+- `app/scene/props.js`: trees (on sod/terrain, ≥30 ft from everything else) and moving traffic (lanes found by ray casting pavement
+  along alignments with a profile; direction guessed from NB/SB/EB/WB, else with stationing). Off by default, Project ▸ Scenery.
+  Not pickable, so measure/sight distance/auto-fit ignore them. Shadow maps redraw only when needed: call
+  `env.shadowsDirty()` after changing anything that casts shadows.
+- `app/scene/pano.js`: 360° images as saved views (Views ▸ Add 360° images, optional `views-360.json` places them). Bytes in
+  `app.panos`, files in `panos/` of the package. `viewer.override` renders another scene instead of the model.
+- `app/project/unreal-export.js` + `unreal/`: scene.glb + views.json, render, stitch and streaming scripts (see `unreal/README.md`).
+- Rename view now uses the app's dialog instead of `prompt()`.
+- Verified: PASS 122; I-95 before/after renders; ~10 ms per frame with everything on (Intel Arc B390, 807×987); compass test image shows
+  the right directions; single HTML with a 360° view, trees and traffic reopens with no network requests (served from localhost, not
+  double-clicked from disk); 1 s of smooth MP4; stitcher vs a synthetic sphere (mean error 0.5%); PowerShell syntax only.
+- **Not verified:** anything inside Unreal past the start of the glTF import; Pixel Streaming; metric projects with scenery; phones.
+- Gotchas: in the I-95 FBX the mainline is `DTMTriangles…NB95`, classed as terrain, so I-95 looks like grass and gets no traffic until
+  that material is set to Asphalt in Look. The test Unreal project is `Documents\CorridorViewerUnreal` (holds the client model: never commit).
 
 ### 2026-12-15 · Claude Code: site redeployed; personal path out of the repo
 - The user asked to redeploy the site: merged PR #2 then PR #3 into `main` (on the user's explicit yes; the standing rule

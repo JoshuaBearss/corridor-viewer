@@ -78,6 +78,8 @@ build step. Commits use the GitHub noreply email (already set in this repo's git
 - **`app/project`:** `.cdproj` = zip of `project.json` + LandXML + models as compact binary `CVM1` + textures.
   `standalone.js` builds one self-contained HTML file (app + libraries + optional embedded project; boots
   from blob URLs and works offline from file://). With nothing loaded, it exports a blank viewer.
+- **Look and scenery:** `app/scene/post.js` (contact shading), `props.js` (trees, traffic), `pano.js` (360° views). `unreal/` has the
+  scripts for 360° renders and Pixel Streaming; see `unreal/README.md`.
 - **`app/ui`:** shell (tabs Project/Model/Look/Alignments/Drive/Views/Tools), drive bar, HUD, minimap, panels.
 
 ## 5. Status

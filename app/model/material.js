@@ -48,15 +48,31 @@ flat varying int vClass;
 varying vec3 vSrcColor;
 varying vec3 vWPos;
 varying vec3 vWNrm;
+uniform float uDetail; // 1 = relief, macro variation and less visible repeats
+uniform float uFeet;   // project units per foot
+float cvH = 0.0;       // surface height (0..1) for relief, set with the base color
+float cvHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float cvNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(cvHash(i), cvHash(i + vec2(1.0, 0.0)), f.x), mix(cvHash(i + vec2(0.0, 1.0)), cvHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 vec3 cvTriplanar(float layer, float scale) {
   vec3 n = abs(normalize(vWNrm));
   n = n * n * n * n;
   n /= max(n.x + n.y + n.z, 1e-5);
   vec3 p = vWPos / max(scale, 0.01);
-  vec3 cx = texture(uTex, vec3(p.zy, layer)).rgb;
-  vec3 cy = texture(uTex, vec3(p.xz, layer)).rgb;
-  vec3 cz = texture(uTex, vec3(p.xy, layer)).rgb;
-  return cx * n.x + cy * n.y + cz * n.z;
+  vec3 res;
+  if (uDetail > 0.5) {
+    // blend with a rotated, larger copy so the repeat pattern doesn't line up
+    vec3 a = texture(uTex, vec3(p.xz, layer)).rgb;
+    vec3 b = texture(uTex, vec3(mat2(0.8, 0.6, -0.6, 0.8) * p.xz * 0.37 + 0.31, layer)).rgb;
+    vec3 top = mix(a, b, 0.25 + 0.5 * cvNoise(vWPos.xz / (22.0 * uFeet)));
+    res = top * n.y + texture(uTex, vec3(p.zy, layer)).rgb * n.x + texture(uTex, vec3(p.xy, layer)).rgb * n.z;
+  } else {
+    res = texture(uTex, vec3(p.zy, layer)).rgb * n.x + texture(uTex, vec3(p.xz, layer)).rgb * n.y + texture(uTex, vec3(p.xy, layer)).rgb * n.z;
+  }
+  return res;
 }
 `;
 
@@ -71,7 +87,19 @@ const FRAG_MAP = /* glsl */ `
   vec3 t = cvTriplanar(layer, cB.y);
   vec3 avg = max(uLayerAvg[int(layer + 0.5)], vec3(0.02));
   float strength = (cB.x >= 0.0 ? cB.z : 0.0) * uTexOn;
-  base *= mix(vec3(1.0), t / avg, strength);
+  vec3 rel = t / avg;
+  cvH = dot(rel, vec3(0.3333)) * strength;
+  base *= mix(vec3(1.0), rel, strength);
+  if (uDetail > 0.5) {
+    vec2 q = vWPos.xz / uFeet;
+    float m1 = cvNoise(q / 34.0), m2 = cvNoise(q / 170.0 + 7.3), m3 = cvNoise(q / 7.0);
+    if ((fl & 32) != 0) { // vegetation: dry and lush patches
+      float dry = smoothstep(0.35, 0.9, 0.5 * m1 + 0.4 * m2 + 0.2 * m3);
+      base *= mix(vec3(0.82, 0.92, 0.80), vec3(1.30, 1.12, 0.92), dry);
+    } else if ((fl & ${FLAG_SOURCE}) == 0) { // pavement, concrete: mild weathering
+      base *= 0.90 + 0.13 * m1 + 0.07 * m3;
+    }
+  }
   diffuseColor.rgb *= base;
 }
 `;
@@ -88,6 +116,8 @@ export class MaterialManager {
       uLayerAvg: { value: Array.from({ length: 32 }, () => new THREE.Vector3(0.5, 0.5, 0.5)) },
       uTex: { value: null },
       uTexOn: { value: 1 },
+      uDetail: { value: 1 },
+      uFeet: { value: 1 },
     };
     this.material = this._makeMaterial();
     this.depthMaterial = this._makeDepthMaterial();
@@ -104,10 +134,22 @@ export class MaterialManager {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\n' + FRAG_DECL)
         .replace('#include <map_fragment>', FRAG_MAP)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = uClassA[vClass].w;')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(uClassA[vClass].w + (uDetail > 0.5 ? 0.10 * (1.0 - cvH) * step(0.01, cvH) : 0.0), 0.04, 1.0);')
+        .replace('#include <normal_fragment_maps>', `
+        if (uDetail > 0.5 && cvH > 0.01) { // relief from the texture's brightness, fading with distance
+          float vd = length(vViewPosition) / uFeet;
+          float k = 0.05 * uFeet * smoothstep(160.0, 15.0, vd);
+          if (k > 0.0) {
+            vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+            vec2 dH = vec2(dFdx(cvH), dFdy(cvH)) * k;
+            vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+            float det = dot(sx, r1) * faceDirection;
+            normal = normalize(abs(det) * normal - sign(det) * (dH.x * r1 + dH.y * r2));
+          }
+        }`)
         .replace('#include <metalnessmap_fragment>', `float metalnessFactor = ((int(uClassB[vClass].w + 0.5) & ${FLAG_METAL}) != 0) ? 0.8 : 0.0;`);
     };
-    m.customProgramCacheKey = () => 'cv-road-v1';
+    m.customProgramCacheKey = () => 'cv-road-v2';
     return m;
   }
 
@@ -155,6 +197,7 @@ export class MaterialManager {
       if (c.metal) flags |= FLAG_METAL;
       if (/^stripe/.test(c.key) || c.depthBias) flags |= FLAG_BIAS;
       if (c.castShadow === false) flags |= 16;
+      if (c.key === 'sod' || c.key === 'terrain') flags |= 32;
       this.uniforms.uClassB.value[i].set(layer, c.scale || 4, layer >= 0 ? c.texStrength ?? 0.8 : 0, flags);
     });
     this.bus?.emit('classes-changed');

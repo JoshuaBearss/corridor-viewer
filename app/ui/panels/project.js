@@ -1,14 +1,16 @@
 import { h, button, select, check, range, row, num, text, clear, pickFiles, icon, toast, askConfirm } from '../dom.js';
 import { fmtInt, fmtNum, esc } from '../../core/util.js';
-import { UNIT_INFO } from '../../core/units.js';
+import { UNIT_INFO, speedLabel } from '../../core/units.js';
 import { ACCEPT } from '../shell.js';
 import { KNOWN_CRS, crsFromText, crsLabel } from '../../geo/crs.js';
+import { guessDirection } from '../../scene/props.js';
 import { IMAGERY_SOURCES } from '../../geo/imagery.js';
 
 export function projectPanel(app) {
   const el = h('div');
   const filesBox = h('div');
   const envBox = h('div');
+  const propsBox = h('div');
 
   function renderFiles() {
     clear(filesBox);
@@ -95,12 +97,37 @@ export function projectPanel(app) {
     envBox.append(row('Sun height', range(s.sunElevation, 2, 89, 1, (v) => { s.sunElevation = v; sunEl.textContent = v + '°'; apply(); }), sunEl));
     envBox.append(row('Sun direction', range(s.sunAzimuth, 0, 359, 1, (v) => { s.sunAzimuth = v; sunAz.textContent = v + '°'; apply(); }), sunAz));
     envBox.append(row('Brightness', range(s.exposure, 0.4, 2, 0.05, (v) => { s.exposure = v; expo.textContent = v.toFixed(2); apply(); }), expo));
-    envBox.append(row('Shadows', check(s.shadows, (v) => { s.shadows = v; apply(); }), h('span', { class: 'muted' }, 'costs some speed')));
+    envBox.append(row('Clouds', range(s.clouds, 0, 1, 0.05, (v) => { s.clouds = v; apply(); })));
+    envBox.append(row('Shadows', check(s.shadows, (v) => { s.shadows = v; apply(); }), h('span', { class: 'muted' }, 'from the sun')));
+    envBox.append(row('Contact shading', check(s.contact, (v) => { s.contact = v; apply(); }), h('span', { class: 'muted' }, 'off in Fast quality')));
+    envBox.append(row('Surface detail', check(s.surfaceDetail, (v) => { s.surfaceDetail = v; apply(); }), h('span', { class: 'muted' }, 'relief and weathering')));
     envBox.append(row('Haze', check(s.fog, (v) => { s.fog = v; apply(); }), range(s.fogDistance, 1500, 30000, 500, (v) => { s.fogDistance = v; apply(); })));
     const gc = h('input', { type: 'color', value: s.groundColor });
     gc.addEventListener('input', () => { s.groundColor = gc.value; apply(); });
     envBox.append(row('Ground plane', check(s.ground, (v) => { s.ground = v; apply(); }), gc));
     envBox.append(row('Station labels', range(app.alignView.labelDistance, 300, 10000, 100, (v) => { app.alignView.labelDistance = v; app.viewer.invalidate(); }), h('span', { class: 'unit' }, 'range')));
+  }
+
+  function renderProps() {
+    clear(propsBox);
+    const s = app.props.settings, redo = () => { clearTimeout(redo.t); redo.t = setTimeout(() => app.props.refresh(), 200); };
+    propsBox.append(h('h3', null, 'Scenery'));
+    propsBox.append(h('p', { class: 'hint' }, 'Illustrative only, not part of the design. Measurements and sight distance ignore it.'));
+    propsBox.append(row('Trees', check(s.trees, (v) => { s.trees = v; redo(); }), h('span', { class: 'muted' }, s.trees ? `${fmtInt(app.props.treeCount || 0)} on grass, clear of pavement` : 'on grass, clear of pavement')));
+    if (s.trees) {
+      propsBox.append(row('Tree type', select([{ value: 'mixed', label: 'Mixed' }, { value: 'broadleaf', label: 'Broadleaf' }, { value: 'palm', label: 'Palms' }], s.treeKind, (v) => { s.treeKind = v; redo(); })));
+      propsBox.append(row('How many', range(s.treeDensity, 0.1, 1.5, 0.1, (v) => { s.treeDensity = v; redo(); })));
+    }
+    propsBox.append(row('Traffic', check(s.traffic, (v) => { s.traffic = v; redo(); }), h('span', { class: 'muted' }, s.traffic ? `${fmtInt(app.props.carCount || 0)} vehicles` : 'follows the alignments')));
+    if (s.traffic) {
+      propsBox.append(row('How busy', range(s.trafficDensity, 0, 1, 0.05, (v) => { s.trafficDensity = v; redo(); })));
+      propsBox.append(row('Speed', num(s.trafficSpeed || null, (v) => { s.trafficSpeed = Math.max(0, v); app.viewer.invalidate(); }, { step: 5, min: 0, width: '80px', title: '0 = by road type' }), h('span', { class: 'unit' }, `${speedLabel(app.units)} (0 = by road)`)));
+      const dirs = app.alignments.map((a) => row(a.name, select([{ value: 'ahead', label: 'With stationing' }, { value: 'back', label: 'Against stationing' }, { value: 'off', label: 'No traffic' }], s.trafficDir[a.id] || guessDirection(a), (v) => { s.trafficDir[a.id] = v; redo(); })));
+      const box = h('details', { class: 'sec' }, h('summary', null, 'Traffic direction'), h('div', { class: 'body' }, dirs));
+      box.open = !!renderProps.open;
+      box.addEventListener('toggle', () => { renderProps.open = box.open; });
+      propsBox.append(box);
+    }
   }
 
   const help = h('details', { class: 'sec' }, h('summary', null, 'Keyboard & mouse'), h('div', { class: 'body', html: `
@@ -120,9 +147,11 @@ export function projectPanel(app) {
       <span class="k">Click</span><span class="v">Select an element (shows its material class)</span>
     </div>` }));
 
-  el.append(filesBox, envBox, help);
+  el.append(filesBox, envBox, propsBox, help);
   renderFiles();
   renderEnv();
+  renderProps();
+  app.bus.on('props-changed', renderProps);
   for (const ev of ['models-changed', 'alignments-changed', 'units-changed', 'project-changed', 'imagery-changed']) app.bus.on(ev, renderFiles);
   app.bus.on('env-changed', renderEnv);
   void icon; void num; void esc;

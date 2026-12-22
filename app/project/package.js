@@ -75,6 +75,7 @@ export async function buildPackage(app, onProgress) {
     alignments: app.alignments.map((a) => ({ id: a.id, name: a.name, color: a.color, visible: a.visible, profileIndex: a.profileIndex, sourceId: a.sourceId })),
     routes: app.routes, views: app.views, activeRouteKey: app.activeRouteKey,
     materials: app.materials.toJSON(), texOn: app.materials.uniforms.uTexOn.value,
+    panos: [], props: app.props.toJSON(),
     env: app.viewer.env.toJSON(), quality: app.viewer.quality, labelDistance: app.alignView.labelDistance,
     drive: app.drive.toJSON(),
     camera: app.rig.getState(),
@@ -97,6 +98,13 @@ export async function buildPackage(app, onProgress) {
     const path = `textures/${safe(t.name)}`;
     files[path] = [t.bytes, { level: 0 }];
     project.textures.push({ name: t.name, mime: t.mime, path });
+  }
+  const used = new Set(app.views.map((v) => v.pano?.id));
+  for (const [id, p] of app.panos) {
+    if (!used.has(id)) continue;
+    const path = `panos/${safe(id)}.${p.mime.split('/')[1]}`;
+    files[path] = [p.bytes, { level: 0 }];
+    project.panos.push({ id, mime: p.mime, path });
   }
   files['project.json'] = [strToU8(JSON.stringify(project, null, 1)), { level: 6 }];
   onProgress?.('Compressing', 0.75);
@@ -175,6 +183,7 @@ export async function openPackageBytes(app, bytes, label) {
       app._addLayer(layer, { silent: true });
     }
     app.routes = pj.routes || [];
+    for (const p of pj.panos || []) if (files[p.path]) app.panos.set(p.id, { bytes: files[p.path].slice(), mime: p.mime });
     app.views = pj.views || [];
     if (pj.drive) app.drive.fromJSON(pj.drive);
     app.bus.emit('routes-changed');
@@ -186,6 +195,7 @@ export async function openPackageBytes(app, bytes, label) {
     app.setActiveRoute(key, {});
     if (pj.drive && Number.isFinite(pj.drive.d)) app.drive.seek(pj.drive.d);
     app.bus.emit('drive-settings');
+    await app.props.fromJSON(pj.props);
     // camera: first saved view, else the saved camera, else frame all
     if (app.views.length) {
       const { restoreView } = await import('../ui/panels/views.js');
@@ -200,6 +210,8 @@ export async function openPackageBytes(app, bytes, label) {
 }
 
 function resetApp(app) {
+  app.pano.close();
+  app.panos.clear();
   app.drive.stop();
   for (const m of [...app.models]) app.removeModel(m.id);
   for (const a of [...app.alignments]) app.removeAlignment(a.id);

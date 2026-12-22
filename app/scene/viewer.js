@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { Environment } from './environment.js';
+import { PostPass } from './post.js';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
@@ -39,7 +40,10 @@ export class Viewer {
     this.overlays.name = 'overlays';
     this.scene.add(this.content, this.overlays);
 
+    this.unitScale = 1; // project units per foot (1 or 0.3048), used for real-world sizes
     this.env = new Environment(this);
+    this.post = new PostPass(renderer);
+    this.override = null; // { scene, camera } rendered instead of the model (360° views)
     this.raycaster = new THREE.Raycaster();
     this.raycaster.firstHitOnly = false;
 
@@ -111,9 +115,11 @@ export class Viewer {
 
   renderFrame() {
     this.bus?.emit('before-render', this.camera);
-    this.renderer.render(this.scene, this.camera);
-    this.labels.render(this.scene, this.camera);
-    const info = this.renderer.info.render;
+    let info = this.renderer.info.render;
+    if (this.override) this.renderer.render(this.override.scene, this.override.camera);
+    else if (this.env.settings.contact && this.quality !== 'low') { this.post.render(this.scene, this.camera, this.unitScale); info = this.post.info; }
+    else this.renderer.render(this.scene, this.camera);
+    if (!this.override) this.labels.render(this.scene, this.camera);
     this.stats.calls = info.calls;
     this.stats.triangles = info.triangles;
     this.stats.frames++;
