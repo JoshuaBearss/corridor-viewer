@@ -9,9 +9,6 @@
 
 ## Up next
 
-- [ ] **Finish the I-95 360° renders:** views 1 and 2 (US-1 crossing, ramp A1) are final; run
-      `unreal/render-360.ps1 -Only "3,4,5"` (ramps A2 and D5, I-95 overview) with ~8 GB free; the scene is already in the work project.
-      Then add all five in the viewer and export the HTML.
 - [ ] **Try Pixel Streaming** (`unreal/stream-event.ps1`): never run. Needs the user's OK for the download (Epic's web server, Node.js).
 - [ ] Optional: UE 5.9 has an *experimental* web (WebAssembly/WebGPU) export. It makes a set of files for a web server, so it
       wouldn't replace the single HTML; untested here.
@@ -32,6 +29,14 @@
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-22 · Claude Code: I-95 360° renders finished
+- Rendered views 3 to 5 (ramps A2 and D5, I-95 overview) with `render-360.ps1 -Only "3,4,5"`; lowest free memory 10.2 GB.
+  The vehicle on top of the ramp D5 view is gone. No code changes.
+- Local only (client model, never commit): `out/360/` (five images + `views-360.json`) and
+  `out/I-95 at US-1 with 360 views.html` (38 MB).
+- Verified: all five line up with the 3D view at the same spot; the HTML reopened from localhost with all five 360° views,
+  trees and traffic, no outside requests, no console errors. **Not verified:** double-clicking the HTML from disk; phones.
 
 ### 2026-12-21 · Claude Code: realistic graphics, scenery, 360° views, Unreal scripts
 - Graphics: `app/scene/post.js` (contact shading: half-resolution AO from the log depth on a 4x MSAA HDR target; skipped in Fast
@@ -54,7 +59,7 @@
   In the viewer they match the 3D view at the same spot. The memory guard stopped the re-render at view 3 (another editor was opened).
 - Unreal gotchas: a scene capture kept its first direction in the editor, so each face gets a new capture actor and
   `capture_scene()` every tick; Lumen made shaded sides of the big merged meshes black, so sky light + SSAO instead.
-- **Not verified:** the vehicle clearance at ramp D5 in a render; Pixel Streaming; metric projects with scenery; phones.
+- **Not verified:** Pixel Streaming; metric projects with scenery; phones.
 - Gotchas: in the I-95 FBX the mainline is `DTMTriangles…NB95`, classed as terrain, so I-95 looks like grass and gets no traffic until
   that material is set to Asphalt in Look. The test Unreal project is `Documents\CorridorViewerUnreal` (holds the client model: never commit).
 
