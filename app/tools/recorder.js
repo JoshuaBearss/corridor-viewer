@@ -108,6 +108,7 @@ export async function renderSmoothVideo(app, opts, onProgress, signal) {
   enc.configure({ codec, width: W, height: H, bitrate: opts.bitrate || 16e6, framerate: fps, latencyMode: 'quality' });
 
   const wasPlaying = d.playing;
+  app.pano.close();
   d.pause();
   if (!d.active) d.active = true;
   app.rig.resetLook();
@@ -133,6 +134,7 @@ export async function renderSmoothVideo(app, opts, onProgress, signal) {
       app.rig.update(dt);
       for (const m of app.models) m.updateLOD(v.camera.position);
       v.env.update(v.camera.position);
+      app.props.update(dt);
       v.renderFrame();
       g.drawImage(v.renderer.domElement, 0, 0, W, H);
       drawOverlay(g, app, W, H, opts);

@@ -5,6 +5,8 @@ import { Emitter } from './core/events.js';
 import { uid, extOf, basename, stripExt, yieldUI, fmtNum } from './core/util.js';
 import { lenLabel } from './core/units.js';
 import { Viewer } from './scene/viewer.js';
+import { Props } from './scene/props.js';
+import { PanoViewer, importPanos } from './scene/pano.js';
 import { CameraRig } from './scene/camera-rig.js';
 import { Coords } from './scene/coords.js';
 import { AlignmentView } from './scene/alignment-view.js';
@@ -34,6 +36,7 @@ export class App {
     this.models = []; // ModelLayer
     this.routes = []; // { id, name, segments:[{alignmentId, staFrom, staTo}] }
     this.views = []; // saved viewpoints
+    this.panos = new Map(); // 360° images: id -> { bytes, mime }
     this.sources = []; // LandXML sources { id, name, text }
     this.selection = null; // { layer, index }
     this.activeRouteKey = null; // 'a:<alignmentId>' or 'r:<routeId>'
@@ -43,6 +46,11 @@ export class App {
     this.viewer = new Viewer(this.shell.viewport, this.bus);
     this.viewer.pickables = [];
     this.materials.attachRenderer(this.viewer.renderer);
+    this.viewer.env.onDetail = (on) => { this.materials.uniforms.uDetail.value = on ? 1 : 0; };
+    const setUnitScale = () => { this.viewer.unitScale = this.project.units === 'm' ? 0.3048 : 1; this.materials.uniforms.uFeet.value = this.viewer.unitScale; };
+    this.bus.on('units-changed', setUnitScale);
+    this.bus.on('project-changed', setUnitScale);
+    this.bus.on('models-changed', () => this.viewer.env.shadowsDirty());
     this.rig = new CameraRig(this.viewer, this.bus);
     this.aerial = new AerialController(this);
     this.alignView = new AlignmentView(this.viewer, this.coords, this.bus);
@@ -52,7 +60,7 @@ export class App {
       toScene: (E, N, Z) => this.coords.toScene(E, N, Z),
       surfaceZ: (E, N, hint) => this.surfaceZ(E, N, hint),
     });
-    this.bus.on('classes-changed', () => this.viewer.invalidate());
+    this.bus.on('classes-changed', () => this.viewer.env.shadowsDirty());
     this.bus.on('camera-mode', () => this._updateVehicle());
     this.bus.on('drive-state', () => this._updateVehicle());
     this.viewer.frameHooks.add(() => {
@@ -61,6 +69,8 @@ export class App {
       const focus = this.rig.mode === 'orbit' || this.rig.mode === 'vehicle' ? this.rig.controls.target : cam;
       this.viewer.env.update(focus);
     });
+    this.props = new Props(this);
+    this.pano = new PanoViewer(this);
     this.shell.mount();
     this._installDragDrop();
     this._installKeys();
@@ -94,13 +104,19 @@ export class App {
     if (proj) { const { openProjectFile } = await import('./project/package.js'); await openProjectFile(this, proj); return; }
     const xmls = files.filter((f) => ['xml', 'landxml'].includes(extOf(f.name)));
     const models = files.filter((f) => MODEL_EXTENSIONS.includes(extOf(f.name)) || extOf(f.name) === 'dgn');
-    const images = files.filter((f) => /^(jpe?g|png|webp)$/.test(extOf(f.name)));
+    let images = files.filter((f) => /^(jpe?g|png|webp)$/.test(extOf(f.name)));
+    const lists = files.filter((f) => extOf(f.name) === 'json');
     const videos = files.filter((f) => /^(mp4|webm|mov)$/.test(extOf(f.name)));
     const ce = files.filter((f) => extOf(f.name) === 'ce');
     const prjs = files.filter((f) => extOf(f.name) === 'prj');
     for (const f of prjs) await this.loadPrjFile(f);
     for (const f of xmls) await this.loadLandXMLFile(f);
     for (const f of models) await this.loadModelFile(f, byName);
+    if (lists.length && images.length) { // 360° images with their positions
+      const n = (await importPanos(this, [...lists, ...images])).length;
+      if (n) toast(`Added ${n} 360° view${n > 1 ? 's' : ''} to Views.`, 'good');
+      images = [];
+    }
     if (images.length && !models.length) {
       for (const f of images) await this.materials.library.addImage(f.name, await f.arrayBuffer(), f.type);
       this.materials.updateUniforms();
@@ -409,6 +425,9 @@ export class App {
     const layer = hit.object?.userData?.layer;
     return !!layer && layer.visible && layer.hitVisible(hit, this.materials);
   };
+
+  /** Class key of a raycast hit. */
+  hitClass(hit) { return this.materials.classes[hit.object.userData.tile.geometry.getAttribute('classId').array[hit.face.a]]?.key; }
 
   /** Model surface elevation at (E, N), preferring the surface nearest to zHint. */
   surfaceZ(E, N, zHint) {

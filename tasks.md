@@ -9,6 +9,9 @@
 
 ## Up next
 
+- [ ] **Try Pixel Streaming** (`unreal/stream-event.ps1`): never run. Needs the user's OK for the download (Epic's web server, Node.js).
+- [ ] Optional: UE 5.9 has an *experimental* web (WebAssembly/WebGPU) export. It makes a set of files for a web server, so it
+      wouldn't replace the single HTML; untested here.
 - [ ] Test the blank-viewer HTML (Share with nothing loaded) by double-clicking it from disk. Only the
       export step is tested so far. While there, load an FBX in it: from `file://` the FBX inflate helper workers
       may be blocked (the worker then inflates by itself, slower but correct); only a blob-URL worker on localhost is tested.
@@ -26,6 +29,39 @@
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-22 · Claude Code: I-95 360° renders finished
+- Rendered views 3 to 5 (ramps A2 and D5, I-95 overview) with `render-360.ps1 -Only "3,4,5"`; lowest free memory 10.2 GB.
+  The vehicle on top of the ramp D5 view is gone. No code changes.
+- Local only (client model, never commit): `out/360/` (five images + `views-360.json`) and
+  `out/I-95 at US-1 with 360 views.html` (38 MB).
+- Verified: all five line up with the 3D view at the same spot; the HTML reopened from localhost with all five 360° views,
+  trees and traffic, no outside requests, no console errors. **Not verified:** double-clicking the HTML from disk; phones.
+
+### 2026-12-21 · Claude Code: realistic graphics, scenery, 360° views, Unreal scripts
+- Graphics: `app/scene/post.js` (contact shading: half-resolution AO from the log depth on a 4x MSAA HDR target; skipped in Fast
+  quality), clouds and a sharp 1024 px sky cube (was the blurred PMREM), sun shadows **on by default** with an area that follows
+  camera height, relief/anti-repeat/weathering in `material.js` (`uDetail`, `uFeet`, program key `cv-road-v2`), ground plane variation.
+  Toggles in Project ▸ Display, saved with the project; older projects keep their saved shadow setting.
+- `app/scene/props.js`: trees (on sod/terrain, ≥30 ft from everything else) and moving traffic (lanes found by ray casting pavement
+  along alignments with a profile; direction guessed from NB/SB/EB/WB, else with stationing). Off by default, Project ▸ Scenery.
+  Not pickable, so measure/sight distance/auto-fit ignore them. Shadow maps redraw only when needed: call
+  `env.shadowsDirty()` after changing anything that casts shadows.
+- `app/scene/pano.js`: 360° images as saved views (Views ▸ Add 360° images, optional `views-360.json` places them). Bytes in
+  `app.panos`, files in `panos/` of the package. `viewer.override` renders another scene instead of the model.
+- `app/project/unreal-export.js` + `unreal/`: scene.glb + views.json, render, stitch and streaming scripts (see `unreal/README.md`).
+- Rename view now uses the app's dialog instead of `prompt()`.
+- Verified: PASS 122; I-95 before/after renders; ~10 ms per frame with everything on (Intel Arc B390, 807×987); compass test image shows
+  the right directions; single HTML with a 360° view, trees and traffic reopens with no network requests (served from localhost, not
+  double-clicked from disk); 1 s of smooth MP4; stitcher vs a synthetic sphere (mean error 0.5%); PowerShell syntax only.
+- Unreal render (UE 5.9, Intel Arc, second windowless process): works end to end. A first full set of five rendered (6144 px, about 4 min);
+  after that, vehicles within 60 ft of a saved view are left out of the export and the ground is darker, and views 1 and 2 were re-rendered.
+  In the viewer they match the 3D view at the same spot. The memory guard stopped the re-render at view 3 (another editor was opened).
+- Unreal gotchas: a scene capture kept its first direction in the editor, so each face gets a new capture actor and
+  `capture_scene()` every tick; Lumen made shaded sides of the big merged meshes black, so sky light + SSAO instead.
+- **Not verified:** Pixel Streaming; metric projects with scenery; phones.
+- Gotchas: in the I-95 FBX the mainline is `DTMTriangles…NB95`, classed as terrain, so I-95 looks like grass and gets no traffic until
+  that material is set to Asphalt in Look. The test Unreal project is `Documents\CorridorViewerUnreal` (holds the client model: never commit).
 
 ### 2026-12-15 · Claude Code: site redeployed; personal path out of the repo
 - The user asked to redeploy the site: merged PR #2 then PR #3 into `main` (on the user's explicit yes; the standing rule
