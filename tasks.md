@@ -9,7 +9,8 @@
 
 ## Up next
 
-- [ ] **Try Pixel Streaming** (`unreal/stream-event.ps1`): never run. Needs the user's OK for the download (Epic's web server, Node.js).
+- [ ] Pixel Streaming from a second computer: only tried on one computer. Run `unreal/stream-event.ps1` on the event network and open the
+      watch-only address elsewhere (Windows firewall: private networks only). Epic had no UE 5.9 web server branch on 2026-12-22; 5.8 is pinned.
 - [ ] Optional: UE 5.9 has an *experimental* web (WebAssembly/WebGPU) export. It makes a set of files for a web server, so it
       wouldn't replace the single HTML; untested here.
 - [ ] Test the blank-viewer HTML (Share with nothing loaded) by double-clicking it from disk. Only the
@@ -29,6 +30,18 @@
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-22 · Claude Code: Pixel Streaming trial (Unreal walkthrough in the browser)
+- Works on this computer: UE 5.9 with Epic's **UE5.8** web server (pinned commit), VP8, 1280x720. Two viewers at 30 fps each;
+  Unreal used about 1.6 processor cores (one viewer) and 3.2 GB. Turning and moving tested with keys.
+- `unreal/stream-event.ps1` rewritten: `-Setup` installs without Epic's start script (no TURN relay, no public address lookup, npm
+  install scripts off), starts the server directly, new access code each start, separate watch-only address, `-Minutes`, `-Rebuild`,
+  memory guard. `unreal/local-only.cjs` makes `-ThisComputerOnly` listen on 127.0.0.1 only (checked).
+- Unreal gotchas: `use_default_collision` puts mesh collision back on load (camera was stuck); `PostProcessVolume` is a `Brush`, so
+  rebuilds left old exposure volumes behind; with engine plugins off by default, the input classes need `Config/DefaultInput.ini`.
+- `-Setup` was run in a second folder from the files already downloaded, not from an empty start.
+- **Not verified:** viewers on other computers or phones, the firewall prompt, more than two viewers, NVIDIA/AMD encoding,
+  stopping with Enter (only `-Minutes` and a stopped Unreal).
 
 ### 2026-12-22 · Claude Code: I-95 360° renders finished
 - Rendered views 3 to 5 (ramps A2 and D5, I-95 overview) with `render-360.ps1 -Only "3,4,5"`; lowest free memory 10.2 GB.

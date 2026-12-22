@@ -82,6 +82,12 @@ def ground_material(hex_color):
     return m
 
 
+def no_collision(c):
+    """Otherwise the walkthrough camera is stuck inside the hulls of the merged meshes."""
+    c.set_editor_property('use_default_collision', False)  # else the mesh's own setting comes back on load
+    c.set_collision_profile_name('NoCollision')
+
+
 def build_level(folder):
     """New level with the scene, ground, sun, sky, clouds and fixed exposure. Returns the views.json data."""
     with open(os.path.join(folder, 'views.json'), encoding='utf-8') as f:
@@ -91,7 +97,7 @@ def build_level(folder):
     if eal.does_asset_exist(MAP):
         les.load_level(MAP)
         for a in actors().get_all_level_actors():
-            if not isinstance(a, (unreal.WorldSettings, unreal.Brush)):
+            if not isinstance(a, unreal.WorldSettings) and type(a) is not unreal.Brush:  # volumes are brushes too: remove those
                 actors().destroy_actor(a)
     else:
         les.new_level(MAP)
@@ -103,6 +109,7 @@ def build_level(folder):
         a.set_actor_label(m.get_name())
         c = a.static_mesh_component
         c.set_static_mesh(m)
+        no_collision(c)
         o, e = a.get_actor_bounds(False)
         for i, (p, q) in enumerate(((o.x, e.x), (o.y, e.y), (o.z, e.z))):
             lo[i], hi[i] = min(lo[i], p - q), max(hi[i], p + q)
@@ -111,6 +118,7 @@ def build_level(folder):
     g.set_actor_label('Ground')
     g.static_mesh_component.set_static_mesh(eal.load_asset('/Engine/BasicShapes/Plane'))
     g.static_mesh_component.set_material(0, ground_material(meta['ground_color']))
+    no_collision(g.static_mesh_component)
     g.set_actor_scale3d(unreal.Vector(20000, 20000, 1))
     sun = spawn(unreal.DirectionalLight, zero, unreal.Rotator(roll=0, pitch=-meta['sun']['elevation'], yaw=meta['sun']['azimuth'] + 90))
     lc = sun.light_component

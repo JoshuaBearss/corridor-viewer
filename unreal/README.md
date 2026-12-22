@@ -3,7 +3,8 @@
 The viewer itself stays a web page (three.js). Unreal is used beside it, on your own computer, for two things.
 People who open your project install nothing in either case.
 
-**Status:** the 360° renders work (tested with Unreal 5.9). The live walkthrough has not been run yet (see `tasks.md`).
+**Status:** the 360° renders work (tested with Unreal 5.9). The live walkthrough works on one computer
+(two browser viewers at 30 frames per second); it has not been tried from other computers yet.
 
 ## 360° images (best quality, works offline)
 
@@ -24,12 +25,20 @@ Unreal process (never another one) if free memory falls below 2 GB. It works in 
 
 Your computer renders and sends video; viewers only need a browser and must be on the same network.
 
-1. Once: `.\stream-event.ps1 -Setup` downloads Epic's web server from GitHub and Node.js from nodejs.org (it asks first).
-2. For the event: `.\stream-event.ps1 -Scene "C:\path\My project unreal.zip"`, then share the address it prints.
-   Press Enter to stop.
+1. Once: `.\stream-event.ps1 -Setup` asks, then downloads Epic's web server (GitHub), a portable Node.js (nodejs.org) and about
+   1,000 npm packages (registry.npmjs.org): 600 MB in `Documents\CorridorViewerUnreal\WebServers`. Delete that folder to remove it all.
+2. Rehearse: `.\stream-event.ps1 -Scene "C:\path\My project unreal.zip" -ThisComputerOnly`. Nobody else can connect.
+3. For the event: `.\stream-event.ps1`. It prints a presenter address (with the controls) and a watch-only address to share.
+   Press Enter to stop, or add `-Minutes 60` to stop by itself.
 
+Move with W A S D, up and down with E and Q, look with the mouse or the left/right arrow keys. The start is the first saved view.
+If PowerShell says that running scripts is disabled, start it with `powershell -ExecutionPolicy Bypass -File .\stream-event.ps1`.
+
+- **All viewers see one shared camera.** The watch-only address has the controls turned off, but that is only a setting in the
+  address, so someone could change it back.
+- Each start makes a new access code, which is part of the addresses. Without it the video is refused. The connection is plain
+  `http`, so use it on a trusted network only, and don't forward the port to the internet.
 - Rehearse on the same computer and network as the event. Office and hotel Wi-Fi often block computers from each other.
 - Use a computer with an NVIDIA or AMD graphics card if you can. Other cards (such as Intel) encode video on the
   processor, so keep to a few viewers.
-- Anyone on the network with the address can watch, and there is no password. Stop it after the event, don't forward the
-  port to the internet, and use `-ThisComputerOnly` to hide the network addresses while testing.
+- Too dark or bright: `-Rebuild -Exposure 1` (default 0.4). Traffic stands still in the walkthrough.
