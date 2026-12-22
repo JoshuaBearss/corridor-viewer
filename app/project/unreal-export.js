@@ -100,11 +100,14 @@ async function modelMeshes(app, m2, onProgress) {
 /** Instanced scenery as ordinary meshes. */
 function propMeshes(app, m2) {
   const out = [], M = new THREE.Matrix4(), S = new THREE.Matrix4().makeScale(m2, m2, m2), col = new THREE.Color();
-  const bake = (inst, name) => {
+  const eyes = app.views.filter((v) => !v.pano && v.camera?.position).map((v) => new THREE.Vector3().fromArray(v.camera.position)), at = new THREE.Vector3();
+  const bake = (inst, name, clear = 0) => {
     const list = [];
     for (let i = 0; i < inst.count; i++) {
       inst.getMatrixAt(i, M);
       if (Math.abs(M.determinant()) < 1e-9) continue; // hidden near the camera
+      at.setFromMatrixPosition(M);
+      if (clear && eyes.some((e) => e.distanceTo(at) < clear)) continue; // no vehicle on top of a saved view
       const g = inst.geometry.clone().applyMatrix4(M.premultiply(S)), n = g.attributes.position.count;
       if (inst.instanceColor) inst.getColorAt(i, col); else col.set(1, 1, 1);
       const src = g.attributes.color, a = new Float32Array(n * 3);
@@ -120,7 +123,7 @@ function propMeshes(app, m2) {
     out.push(mesh);
   };
   for (const o of app.props.trees.children) bake(o, 'CV_' + (o.material.map ? 'leaves' : 'trunks') + out.length);
-  (app.props.groups || []).forEach((g, i) => { if (app.props.settings.traffic) bake(g.mesh, 'CV_vehicles' + i); });
+  (app.props.groups || []).forEach((g, i) => { if (app.props.settings.traffic) bake(g.mesh, 'CV_vehicles' + i, 60 * app.viewer.unitScale); });
   return out;
 }
 

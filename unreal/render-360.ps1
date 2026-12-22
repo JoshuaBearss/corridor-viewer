@@ -12,7 +12,7 @@ param(
   [string]$Only,              # view numbers, e.g. "1,3"
   [int]$Face = 2048,          # pixels per cube face
   [int]$Width = 6144,         # width of the finished image
-  [double]$Exposure = 0,      # brighter (+) or darker (-), in stops
+  [double]$Exposure = -0.8,      # brighter (+) or darker (-), in stops
   [double]$MinFreeGB = 2
 )
 . "$PSScriptRoot\common.ps1"

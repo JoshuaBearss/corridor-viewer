@@ -9,9 +9,9 @@
 
 ## Up next
 
-- [ ] **Run the Unreal 360° renders** (`unreal/render-360.ps1`): not completed yet. This PC had too little free memory with the
-      user's other Unreal project and a game open. Needs ~8 GB free. Then check: glTF axes (log prints the scene bounds),
-      exposure, seams, leaf cutouts, vertex colors. Planned views: US-1 at the I-95 crossing, entrances of ramps A1, A2 and D5.
+- [ ] **Finish the I-95 360° renders:** views 1 and 2 (US-1 crossing, ramp A1) are final; run
+      `unreal/render-360.ps1 -Only "3,4,5"` (ramps A2 and D5, I-95 overview) with ~8 GB free; the scene is already in the work project.
+      Then add all five in the viewer and export the HTML.
 - [ ] **Try Pixel Streaming** (`unreal/stream-event.ps1`): never run. Needs the user's OK for the download (Epic's web server, Node.js).
 - [ ] Optional: UE 5.9 has an *experimental* web (WebAssembly/WebGPU) export. It makes a set of files for a web server, so it
       wouldn't replace the single HTML; untested here.
@@ -49,7 +49,12 @@
 - Verified: PASS 122; I-95 before/after renders; ~10 ms per frame with everything on (Intel Arc B390, 807×987); compass test image shows
   the right directions; single HTML with a 360° view, trees and traffic reopens with no network requests (served from localhost, not
   double-clicked from disk); 1 s of smooth MP4; stitcher vs a synthetic sphere (mean error 0.5%); PowerShell syntax only.
-- **Not verified:** anything inside Unreal past the start of the glTF import; Pixel Streaming; metric projects with scenery; phones.
+- Unreal render (UE 5.9, Intel Arc, second windowless process): works end to end. A first full set of five rendered (6144 px, about 4 min);
+  after that, vehicles within 60 ft of a saved view are left out of the export and the ground is darker, and views 1 and 2 were re-rendered.
+  In the viewer they match the 3D view at the same spot. The memory guard stopped the re-render at view 3 (another editor was opened).
+- Unreal gotchas: a scene capture kept its first direction in the editor, so each face gets a new capture actor and
+  `capture_scene()` every tick; Lumen made shaded sides of the big merged meshes black, so sky light + SSAO instead.
+- **Not verified:** the vehicle clearance at ramp D5 in a render; Pixel Streaming; metric projects with scenery; phones.
 - Gotchas: in the I-95 FBX the mainline is `DTMTriangles…NB95`, classed as terrain, so I-95 looks like grass and gets no traffic until
   that material is set to Asphalt in Look. The test Unreal project is `Documents\CorridorViewerUnreal` (holds the client model: never commit).
 

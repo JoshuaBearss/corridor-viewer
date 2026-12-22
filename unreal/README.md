@@ -3,7 +3,7 @@
 The viewer itself stays a web page (three.js). Unreal is used beside it, on your own computer, for two things.
 People who open your project install nothing in either case.
 
-**Status:** the scripts are written, but a complete Unreal render and a live stream have not been run yet (see `tasks.md`).
+**Status:** the 360° renders work (tested with Unreal 5.9). The live walkthrough has not been run yet (see `tasks.md`).
 
 ## 360° images (best quality, works offline)
 

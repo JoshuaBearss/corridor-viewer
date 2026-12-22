@@ -63,8 +63,8 @@ def ground_material(hex_color):
         for k, v in props.items():
             n.set_editor_property(k, v)
         return n
-    a = node(unreal.MaterialExpressionConstant3Vector, -700, 0, constant=unreal.LinearColor(c[0] * 0.62, c[1] * 0.74, c[2] * 0.55, 1))
-    b = node(unreal.MaterialExpressionConstant3Vector, -700, 160, constant=unreal.LinearColor(c[0] * 1.15, c[1] * 1.05, c[2] * 0.95, 1))
+    a = node(unreal.MaterialExpressionConstant3Vector, -700, 0, constant=unreal.LinearColor(c[0] * 0.40, c[1] * 0.50, c[2] * 0.34, 1))
+    b = node(unreal.MaterialExpressionConstant3Vector, -700, 160, constant=unreal.LinearColor(c[0] * 0.70, c[1] * 0.68, c[2] * 0.56, 1))
     big = node(unreal.MaterialExpressionNoise, -700, 320, scale=0.00025, levels=5, output_min=0.0, output_max=1.0)
     mix = node(unreal.MaterialExpressionLinearInterpolate, -400, 80)
     mel.connect_material_expressions(a, '', mix, 'A')
@@ -142,8 +142,9 @@ def post_settings():
         'auto_exposure_apply_physical_camera_exposure': False,
         'auto_exposure_bias': float(os.environ.get('CV_EXPOSURE', '0')),
         'vignette_intensity': 0.0, 'bloom_intensity': 0.0, 'lens_flare_intensity': 0.0, 'motion_blur_amount': 0.0,
-        'lumen_scene_lighting_quality': 2.0, 'lumen_final_gather_quality': 2.0, 'lumen_scene_detail': 2.0,
-        'lumen_max_trace_distance': 40000.0,
+        'dynamic_global_illumination_method': unreal.DynamicGlobalIlluminationMethod.NONE,
+        'reflection_method': unreal.ReflectionMethod.NONE,
+        'ambient_occlusion_intensity': 0.7, 'ambient_occlusion_radius': 150.0,
     }.items():
         s.set_editor_property('override_' + k, True)
         s.set_editor_property(k, v)

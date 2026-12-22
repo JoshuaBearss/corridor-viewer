@@ -26,24 +26,25 @@ class Job:
         world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
         self.world = world
         self.rt = unreal.RenderingLibrary.create_render_target2d(world, FACE, FACE, unreal.TextureRenderTargetFormat.RTF_RGBA8_SRGB)
-        self.cam = cc.actors().spawn_actor_from_class(unreal.SceneCapture2D, unreal.Vector(0, 0, 0))
-        c = self.cam.capture_component2d
-        c.set_editor_property('texture_target', self.rt)
-        c.set_editor_property('capture_source', unreal.SceneCaptureSource.SCS_FINAL_TONE_CURVE_HDR if os.environ.get('CV_HDR') else unreal.SceneCaptureSource.SCS_FINAL_COLOR_LDR)
-        c.set_editor_property('fov_angle', FOV)
-        c.set_editor_property('capture_every_frame', True)
-        c.set_editor_property('capture_on_movement', False)
-        c.set_editor_property('always_persist_rendering_state', True)
-        c.set_editor_property('post_process_settings', cc.post_settings())
-        c.set_editor_property('post_process_blend_weight', 1.0)
+        self.cam = None
         self.n = -1
         self.settle = int(os.environ.get('CV_SETTLE', '240'))  # shaders, distance fields, sky
         self.handle = unreal.register_slate_post_tick_callback(self.tick)
 
     def aim(self):
+        """A new camera per face: an existing scene capture keeps rendering its first direction in the editor."""
         v, (_, yaw, pitch) = self.todo[0]
         p = v['position_m']
-        self.cam.set_actor_location_and_rotation(unreal.Vector(p[0] * 100, p[2] * 100, p[1] * 100), unreal.Rotator(roll=0, pitch=pitch, yaw=v['heading'] - 90 + yaw), False, True)
+        if self.cam:
+            cc.actors().destroy_actor(self.cam)
+        self.cam = cc.actors().spawn_actor_from_class(unreal.SceneCapture2D, unreal.Vector(p[0] * 100, p[2] * 100, p[1] * 100), unreal.Rotator(roll=0, pitch=pitch, yaw=v['heading'] - 90 + yaw))
+        c = self.cam.capture_component2d
+        for k, x in {
+            'texture_target': self.rt, 'capture_source': unreal.SceneCaptureSource.SCS_FINAL_COLOR_LDR, 'fov_angle': FOV,
+            'capture_every_frame': False, 'capture_on_movement': False, 'always_persist_rendering_state': True,
+            'post_process_settings': cc.post_settings(), 'post_process_blend_weight': 1.0,
+        }.items():
+            c.set_editor_property(k, x)
 
     def tick(self, _dt):
         try:
@@ -52,6 +53,7 @@ class Job:
                 self.n = 0
                 return
             self.n += 1
+            self.cam.capture_component2d.capture_scene()
             if self.n < WARMUP + self.settle:
                 return
             self.settle = 0
