@@ -78,6 +78,7 @@ export async function buildPackage(app, onProgress) {
     panos: [], props: app.props.toJSON(),
     env: app.viewer.env.toJSON(), quality: app.viewer.quality, labelDistance: app.alignView.labelDistance,
     drive: app.drive.toJSON(),
+    xsection: app.xsection?.toJSON(),
     camera: app.rig.getState(),
   };
   app.sources.forEach((s, i) => {
@@ -196,6 +197,7 @@ export async function openPackageBytes(app, bytes, label) {
     if (pj.drive && Number.isFinite(pj.drive.d)) app.drive.seek(pj.drive.d);
     app.bus.emit('drive-settings');
     await app.props.fromJSON(pj.props);
+    if (pj.xsection) app.xsection?.fromJSON(pj.xsection);
     // camera: first saved view, else the saved camera, else frame all
     if (app.views.length) {
       const { restoreView } = await import('../ui/panels/views.js');
@@ -213,6 +215,7 @@ function resetApp(app) {
   app.pano.close();
   app.panos.clear();
   app.drive.stop();
+  app.xsection?.show(false);
   for (const m of [...app.models]) app.removeModel(m.id);
   for (const a of [...app.alignments]) app.removeAlignment(a.id);
   app.sources = [];

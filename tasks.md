@@ -5,10 +5,13 @@
 
 ## In progress
 
-(nothing)
+- (nothing)
 
 ## Up next
 
+- [ ] Cross-section follow-ups: a batch of sections every N ft (sheet PDF or one CSV); cross-slope checks against FDOT/ADA limits
+      (today slopes are labelled only); a hand-drawn section line when there is no alignment; cut/fill against existing ground;
+      test the section with a drive running at full frame rate on a visible screen (only a paused/seeked drive was checked).
 - [ ] Pixel Streaming from a second computer: only tried on one computer. Run `unreal/stream-event.ps1` on the event network and open the
       watch-only address elsewhere (Windows firewall: private networks only). Epic had no UE 5.9 web server branch on 2026-12-22; 5.8 is pinned.
 - [ ] Optional: UE 5.9 has an *experimental* web (WebAssembly/WebGPU) export. It makes a set of files for a web server, so it
@@ -30,6 +33,29 @@
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-25 · Claude Code: cross-section viewer (Tools ▸ Cross section)
+- New sheet at the bottom of the 3D view cuts the model at right angles to an alignment and moves along the stationing:
+  ◀/▶ steps (1 to 500 ft, Shift = ×5, arrow keys on the sheet), typed station, scrub bar, Pick in 3D, Follow the drive.
+  Click two points to measure H, V, slope (% and V:H) and distance; points snap to vertices and edges. Straight exposed pieces
+  get slope labels (paved as %, steep side slopes as 1:x); buried layers (base) and stripes get none. Width ±, vertical ×1–20,
+  cutaway (clips the camera side), translucent plane, View (flies to look ahead on station), Fit, CSV of the cut lines, PNG.
+  Saved in `.cdproj` (`xsection`); the single-file HTML bundles it.
+- Files: `app/tools/xsection.js` (pure math, no three.js, so the test page loads it), `app/tools/xsection-tool.js`,
+  `app/ui/xsection-panel.js`; `app/ui/panels/tools.js`, `app/ui/shell.js`, `app/project/package.js`, `css/app.css`, `test/geom-test.html`.
+- Gotchas: the slicer loops every triangle of each tile that touches the plane (box check first) and does **not** use the BVH:
+  the BVH is indirect and built with the tile's `drawRange`, which the LOD can shorten. Cuts run on a timer, not an animation
+  frame (frames stop in a background tab). The sheet sets `--xs-h` on `#viewport`; the drive bar, minimap and pick card move up by it.
+  `.cv-labels` now has `z-index: 1` so 3D labels stay under the panels. FBX element names are mostly "Mesh", so cut lines are
+  named by material.
+- Verified: geometry tests 146 passed, 0 failed (24 new: crowned road with lanes −2%, shoulders −6%, 1:4 sod, base, deck, stripe,
+  rotated/scaled model matrix, clipping, snapping, envelope steps, curve projection). With the real I-95 model and LandXML:
+  BL_RAMP_A1 at 238+46 cuts 13 elements in about 14 ms (lanes −2.98%/−2.02%, shoulder −5.98%, 1:3 slope); a two-click
+  measure gave H 12.213, V +0.226, +1.85%; arrow/Shift stepping and typed stations; Follow during a seeked drive and Follow
+  turning off on a manual step; hiding Terrain drops it from the cut; cutaway plane; CSV (86 lines) and PNG made in memory;
+  `.cdproj` saved and reopened in memory with the same alignment, station, width and exaggeration; no console errors.
+- **Not verified:** the section following a drive playing at full speed on a visible screen (the browser pane was in the
+  background, so frames were paused); the CSV/PNG download dialogs; touch screens; meters projects with real data.
 
 ### 2026-12-22 · Claude Code: Pixel Streaming trial (Unreal walkthrough in the browser)
 - Works on this computer: UE 5.9 with Epic's **UE5.8** web server (pinned commit), VP8, 1280x720. Two viewers at 30 fps each;
