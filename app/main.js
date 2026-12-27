@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { Emitter } from './core/events.js';
-import { uid, extOf, basename, stripExt, yieldUI, fmtNum } from './core/util.js';
+import { uid, extOf, basename, stripExt, yieldUI, fmtNum, farFrom } from './core/util.js';
 import { lenLabel } from './core/units.js';
 import { Viewer } from './scene/viewer.js';
 import { Props } from './scene/props.js';
@@ -217,6 +217,7 @@ export class App {
       this.coords.set(Math.round((b.minE + b.maxE) / 2), Math.round((b.minN + b.maxN) / 2), Math.round(Number.isFinite(z) ? z : 0));
       this._onOriginSet();
     }
+    const recentered = !silent && added.length > 0 && this.followContent();
     // LandXML surfaces become display layers
     for (const s of res.surfaces || []) this._addSurfaceLayer(s, name);
     for (const a of added) this._drawAlignment(a);
@@ -229,7 +230,7 @@ export class App {
     if (!silent && added.length) this._checkCoordinates(this._alignmentBounds(added), name);
     if (!this.activeRouteKey && added.length) this.setActiveRoute('a:' + added[0].id);
     this.bus.emit('alignments-changed');
-    if (!silent && added.length && !this.models.length) this.frameAll();
+    if (recentered || (!silent && added.length && !this.models.length)) this.frameAll();
     return added;
   }
 
@@ -265,6 +266,7 @@ export class App {
     layer.root.visible = layer.visible;
     this._refreshPickables();
     this._updateGround();
+    if (!opts.silent) this.followContent();
     if (!opts.silent) {
       const s = layer.stats;
       const extra = [];
@@ -316,6 +318,7 @@ export class App {
     this._refreshPickables();
     this._updateGround();
     this.bus.emit('models-changed');
+    this.followContent();
     this.viewer.invalidate();
   }
 
@@ -376,13 +379,39 @@ export class App {
 
   redrawAlignments() { for (const a of this.alignments) this._drawAlignment(a); this._rebuildActiveRoute(); }
 
-  /** Move the scene origin to (E, N, Z); everything keeps its real-world place. Used after a model is moved far away. */
+  /** Move the scene origin to (E, N, Z); everything, including the camera and saved views, keeps its real-world place. */
   recenterOn(E, N, Z) {
+    const old = this.coords.has() ? new THREE.Vector3() : null;
+    const [E0, N0, Z0] = this.coords.origin || [0, 0, 0];
     this.coords.set(Math.round(E), Math.round(N), Math.round(Number.isFinite(Z) ? Z : 0));
+    if (old) {
+      const d = this.coords.toScene(E0, N0, Z0, old); // where the old origin is now
+      this.rig.shift(d);
+      const move = (p) => { if (Array.isArray(p)) { p[0] += d.x; p[1] += d.y; p[2] += d.z; } };
+      for (const v of this.views) { move(v.camera?.position); move(v.camera?.target); }
+    }
     this._onOriginSet();
     if (this.alignments.length) this.redrawAlignments();
+    this.bus.emit('origin-changed'); // tools redraw their markers
     this.aerial.refresh();
+    this.bus.emit('models-changed'); // scenery, plan map and panels
     this.viewer.invalidate();
+  }
+
+  /**
+   * Keep the scene origin near what is loaded. It is set by the first file, so after that file is removed, or when
+   * real-world alignments follow a model in local coordinates, it can be hundreds of thousands of units away, where
+   * graphics precision breaks down. Alignments decide when there are any. Returns true if the origin moved.
+   */
+  followContent() {
+    if (!this.coords.has()) return false;
+    const boxes = this.alignments.length ? [this._alignmentBounds()] : this.models.map((m) => m.worldBounds()).filter(Boolean);
+    const c = farFrom(this.coords.origin, boxes);
+    if (!c) return false;
+    const a = this.alignments[0], prof = a && this.profileOf(a);
+    const z = prof ? prof.elevationAt(a.h.internalStation(a.h.length / 2)) : Math.min(...boxes.map((b) => b.minZ ?? NaN));
+    this.recenterOn(c[0], c[1], z);
+    return true;
   }
 
   _onOriginSet() {

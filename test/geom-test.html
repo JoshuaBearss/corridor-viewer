@@ -287,6 +287,23 @@ for (const [t, exp] of [['29.18512, -81.13702', [29.18512, -81.13702]], ['29.185
   }
 }
 
+// scene origin: follow the content when it is far away, leave it alone otherwise
+{
+  const { farFrom } = await import('../app/core/util.js');
+  const road = { minE: 611700, minN: 1816300, maxE: 616900, maxN: 1820700 };
+  for (const [name, got, exp] of [
+    ['local origin, real alignment', farFrom([-294, -354, -38], [road]), [614300, 1818500]],
+    ['origin inside the content', farFrom([612000, 1817000, 0], [road]), null],
+    ['origin just outside', farFrom([600000, 1817000, 0], [road]), null],
+    ['origin inside the box around two files', farFrom([0, 0, 0], [{ minE: -5, minN: -5, maxE: 5, maxN: 5 }, road]), null],
+    ['nothing loaded', farFrom([0, 0, 0], []), null],
+  ]) {
+    const ok = JSON.stringify(got) === JSON.stringify(exp);
+    ok ? passes++ : fails++;
+    log(`${ok ? 'PASS' : 'FAIL'} scene origin: ${name} -> ${JSON.stringify(got)}`, ok ? 'ok' : 'bad');
+  }
+}
+
 log(`\n${passes} passed, ${fails} failed`, fails ? 'bad' : 'ok');
 document.title = fails ? `FAIL ${fails}` : `PASS ${passes}`;
 </script>

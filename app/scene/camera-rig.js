@@ -133,6 +133,13 @@ export class CameraRig {
     };
   }
 
+  /** Move the camera and everything it aims at by d (the scene origin moved). */
+  shift(d) {
+    const f = this._fly;
+    for (const p of [this.camera.position, this.controls.target, f?.p0, f?.p1, f?.t0, f?.t1]) p?.add(d);
+    if (this.pose) this.pose = { ...this.pose, pos: this.pose.pos.clone().add(d) };
+  }
+
   /** Frame a scene-space box. */
   frameBox(box, { pitchDeg = 50, yawDeg = 30, seconds = 1 } = {}) {
     const center = box.getCenter(new THREE.Vector3());

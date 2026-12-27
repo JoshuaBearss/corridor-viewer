@@ -31,6 +31,18 @@
 
 ## Done log
 
+### 2026-12-27 · Claude Code: scene origin and plan map follow what is loaded
+- Bug: the first file set the scene origin for good. After deleting it, or when real-world alignments followed a model in local
+  coordinates, the origin stayed ~1.9 million ft away (streaky ground). Separately, the plan map kept its old position (blank).
+- `app.followContent()` (`main.js`) runs after adding or removing files and after opening a project: if the origin is more than
+  20,000 units outside the content (alignments decide when there are any; `farFrom` in `core/util.js`) it calls `recenterOn()`,
+  which now also shifts the camera (`rig.shift`) and saved views and emits `origin-changed` + `models-changed`.
+  **Anything that caches scene coordinates must handle `origin-changed`.** Projects saved with a bad origin are repaired on open.
+- Plan map (`minimap.js`): fits again when the content is out of view or only a speck.
+- Verified: PASS 127 (+5). Browser, small synthetic models: local model deleted then alignment; local model then alignment;
+  two models far apart with one removed (camera and saved view keep their place); `.cdproj` with a bad origin reopened;
+  measuring after a move. No console errors. **Not verified:** real ORD files, moving while driving, aerial or scenery on.
+
 ### 2026-12-22 · Claude Code: Pixel Streaming trial (Unreal walkthrough in the browser)
 - Works on this computer: UE 5.9 with Epic's **UE5.8** web server (pinned commit), VP8, 1280x720. Two viewers at 30 fps each;
   Unreal used about 1.6 processor cores (one viewer) and 3.2 GB. Turning and moving tested with keys.

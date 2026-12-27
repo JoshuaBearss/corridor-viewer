@@ -157,3 +157,16 @@ export class Grow {
   }
   result() { return this.a.slice(0, this.n); }
 }
+
+/**
+ * If the origin [E, N] is more than `limit` units outside the box around all `boxes` ({minE, minN, maxE, maxN}),
+ * return the center [E, N] of that box, else null.
+ */
+export function farFrom(origin, boxes, limit = 20000) {
+  if (!boxes.length) return null;
+  const lo = (k) => Math.min(...boxes.map((b) => b[k])), hi = (k) => Math.max(...boxes.map((b) => b[k]));
+  const minE = lo('minE'), minN = lo('minN'), maxE = hi('maxE'), maxN = hi('maxN');
+  if (![minE, minN, maxE, maxN].every(Number.isFinite)) return null;
+  const dE = Math.max(minE - origin[0], 0, origin[0] - maxE), dN = Math.max(minN - origin[1], 0, origin[1] - maxN);
+  return Math.hypot(dE, dN) > limit ? [(minE + maxE) / 2, (minN + maxN) / 2] : null;
+}

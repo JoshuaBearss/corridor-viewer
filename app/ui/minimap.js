@@ -42,6 +42,15 @@ export function createMinimap(app, viewport) {
     view.upp = Math.max((b.maxE - b.minE) / (W() - 16), (b.maxN - b.minN) / (H() - 16), 0.05);
   }
 
+  /** Fit again when what is loaded is out of view or only a speck (e.g. a file was replaced by one somewhere else). */
+  function fitIfLost() {
+    const b = bounds();
+    if (!b) return;
+    const hw = (W() / 2) * view.upp, hh = (H() / 2) * view.upp;
+    const out = b.minE > view.E + hw || b.maxE < view.E - hw || b.minN > view.N + hh || b.maxN < view.N - hh;
+    if (out || Math.max((b.maxE - b.minE) / hw, (b.maxN - b.minN) / hh) < 0.1) fit();
+  }
+
   function rebuildLines() {
     lines.clear();
     for (const a of app.alignments) {
@@ -199,8 +208,8 @@ export function createMinimap(app, viewport) {
   }, { passive: false });
   canvas.addEventListener('dblclick', () => { fit(); draw(); });
 
-  app.bus.on('alignments-changed', () => { rebuildLines(); if (!snap) fit(); draw(); });
-  app.bus.on('models-changed', () => { snapshotSoon(); if (lines.size === 0) fit(); });
+  app.bus.on('alignments-changed', () => { rebuildLines(); if (snap) fitIfLost(); else fit(); draw(); });
+  app.bus.on('models-changed', () => { snapshotSoon(); if (lines.size === 0) fit(); else fitIfLost(); });
   app.bus.on('classes-changed', snapshotSoon);
   app.bus.on('drive-route', draw);
   let lastDraw = 0;
