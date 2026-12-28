@@ -21,11 +21,11 @@ function tiled(px, color) {
   return t;
 }
 
-/** The class look as plain glTF textures: color (class color x texture detail) and a normal map from its brightness. */
-function classMaterial(c, lib) {
-  const mat = new THREE.MeshStandardMaterial({ name: `CV_${c.key}`, roughness: c.rough, metalness: c.metal ? 0.8 : 0, side: THREE.DoubleSide });
+/** The class look as texture pixels (TEX_SIZE square, RGBA): color (class color x texture detail) and a normal map
+ * from its brightness. Null when the class has no texture. */
+export function classTextures(c, lib) {
   const base = new THREE.Color(c.color), it = c.tex && lib.items.get(c.tex);
-  if (!it) { mat.color.copy(base); mat.vertexColors = !!c.useSource; return mat; }
+  if (!it) return null;
   const N = TEX_SIZE, out = new Uint8ClampedArray(N * N * 4), H = new Float32Array(N * N), s = c.texStrength ?? 0.8;
   const b = [base.r, base.g, base.b], avg = it.avg.map((v) => Math.max(v, 0.02));
   for (let i = 0; i < N * N; i++) {
@@ -42,32 +42,47 @@ function classMaterial(c, lib) {
     const l = 1 / Math.hypot(dx, dy, 1);
     nrm[4 * i] = 127.5 - 127.5 * dx * l; nrm[4 * i + 1] = 127.5 + 127.5 * dy * l; nrm[4 * i + 2] = 127.5 + 127.5 * l; nrm[4 * i + 3] = 255;
   }
-  mat.map = tiled(out, true);
-  mat.normalMap = tiled(nrm, false);
+  return { color: out, normal: nrm, size: N };
+}
+
+/** The class look as a glTF material. */
+function classMaterial(c, lib) {
+  const mat = new THREE.MeshStandardMaterial({ name: `CV_${c.key}`, roughness: c.rough, metalness: c.metal ? 0.8 : 0, side: THREE.DoubleSide });
+  const tx = classTextures(c, lib);
+  if (!tx) { mat.color.set(c.color); mat.vertexColors = !!c.useSource; return mat; }
+  mat.map = tiled(tx.color, true);
+  mat.normalMap = tiled(tx.normal, false);
   return mat;
 }
 
-/** Split the display tiles by class; world-scale texture coordinates come from the main direction of each triangle. */
-async function modelMeshes(app, m2, onProgress) {
+/**
+ * Split the display tiles by class; world-scale texture coordinates come from the main direction of each triangle.
+ * groupOf(layer, tile, vertex, cls) -> { key, name } splits further (construction phasing: by role and stage level);
+ * materialOf(group) replaces the class material.
+ */
+export async function modelMeshes(app, m2, onProgress, { groupOf = null, materialOf = null } = {}) {
   const classes = app.materials.classes, parts = new Map(), v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3();
-  const tiles = app.models.filter((m) => m.visible).flatMap((m) => m.tiles);
+  const tiles = app.models.filter((m) => m.visible).flatMap((m) => m.tiles.map((tile) => ({ layer: m, tile })));
   for (let t = 0; t < tiles.length; t++) {
     if (t % 12 === 0) { onProgress?.('Collecting geometry', 0.05 + 0.4 * (t / tiles.length)); await yieldUI(); }
-    const mesh = tiles[t].mesh, g = mesh.geometry, I = g.index.array, M = mesh.matrixWorld, flip = M.determinant() < 0;
+    const { layer, tile } = tiles[t], mesh = tile.mesh, g = mesh.geometry, I = g.index.array, M = mesh.matrixWorld, flip = M.determinant() < 0;
     const P = g.getAttribute('position'), Nn = g.getAttribute('normal'), C = g.getAttribute('srcColor'), K = g.getAttribute('classId').array;
     nm.getNormalMatrix(M);
-    const seen = new Map();
+    const seen = new Map(); // per tile: vertex + projection axis (+ group) -> index in its part
     for (let i = 0; i < I.length; i += 3) {
       const c = classes[K[I[i]]];
       if (!c || c.visible === false) continue;
-      let o = parts.get(c.key);
-      if (!o) parts.set(c.key, (o = { c, pos: [], nor: [], uv: [], col: [], idx: [] }));
+      const grp = groupOf ? groupOf(layer, tile, I[i], c) : null;
+      if (groupOf && !grp) continue;
+      const gk = grp ? grp.key : c.key;
+      let o = parts.get(gk);
+      if (!o) parts.set(gk, (o = { c, grp, pos: [], nor: [], uv: [], col: [], idx: [] }));
       n.set(0, 0, 0);
       for (let k = 0; k < 3; k++) n.x += Nn.getX(I[i + k]), n.y += Nn.getY(I[i + k]), n.z += Nn.getZ(I[i + k]);
       n.applyMatrix3(nm);
       const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z), axis = ay >= ax && ay >= az ? 1 : ax > az ? 0 : 2;
       for (const k of flip ? [0, 2, 1] : [0, 1, 2]) {
-        const j = I[i + k], key = j * 3 + axis;
+        const j = I[i + k], key = (j * 3 + axis) * (groupOf ? 64 : 1) + (grp ? grp.slot || 0 : 0);
         let q = seen.get(key);
         if (q === undefined) {
           q = o.pos.length / 3;
@@ -91,8 +106,9 @@ async function modelMeshes(app, m2, onProgress) {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2));
     if (o.col.length) g.setAttribute('color', new THREE.Float32BufferAttribute(o.col, 3));
     g.setIndex(o.idx);
-    const mesh = new THREE.Mesh(g, classMaterial(o.c, app.materials.library));
-    mesh.name = 'CV_' + o.c.key;
+    const mesh = new THREE.Mesh(g, materialOf ? materialOf(o) : classMaterial(o.c, app.materials.library));
+    mesh.name = o.grp ? o.grp.name : 'CV_' + o.c.key;
+    mesh.userData = { cls: o.c.key, group: o.grp };
     return mesh;
   });
 }
@@ -137,6 +153,12 @@ export async function buildUnrealScene(app, onProgress) {
   await yieldUI();
   const glb = await new GLTFExporter().parseAsync(scene, { binary: true, onlyVisible: false });
   scene.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (/^CV_(?!leaves)/.test(o.material.name)) o.material.map?.dispose(); o.material.normalMap?.dispose(); o.material.dispose(); } });
+  const meta = viewsMeta(app, m2);
+  return { 'scene.glb': new Uint8Array(glb), 'views.json': strToU8(JSON.stringify(meta, null, 1)), count: meta.views.length };
+}
+
+/** views.json: saved views as camera positions (meters, glTF axes), the ground and the sun. */
+export function viewsMeta(app, m2) {
   const O = app.coords.origin, env = app.viewer.env, dir = new THREE.Vector3();
   const views = app.views.filter((v) => !v.pano && v.camera?.position).map((v, i) => {
     const p = v.camera.position;
@@ -148,8 +170,7 @@ export async function buildUnrealScene(app, onProgress) {
       E: O[0] + p[0], N: O[1] - p[2], Z: O[2] + p[1], position_m: p.map((x) => x * m2),
     };
   });
-  const meta = { format: 'corridor-viewer-unreal', version: 1, ground_m: env.groundElevation * m2, ground_color: env.settings.groundColor, sun: { elevation: env.settings.sunElevation, azimuth: env.settings.sunAzimuth }, views };
-  return { 'scene.glb': new Uint8Array(glb), 'views.json': strToU8(JSON.stringify(meta, null, 1)), count: views.length };
+  return { format: 'corridor-viewer-unreal', version: 1, ground_m: env.groundElevation * m2, ground_color: env.settings.groundColor, sun: { elevation: env.settings.sunElevation, azimuth: env.settings.sunAzimuth }, views };
 }
 
 export async function exportForUnreal(app) {

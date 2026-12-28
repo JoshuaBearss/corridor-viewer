@@ -13,6 +13,11 @@ import { fitSimilarity, applyFit } from '../app/geom/fit.js';
 import { fmtStation } from '../app/core/units.js';
 import { crsFromText, crsFromLandXML, guessCRS, checkCRS, gridFromLatLon, projector, parseLatLon } from '../app/geo/crs.js';
 import { cloneDefaultClasses, cloneDefaultRules, classifyElement, shortMaterialName } from '../app/model/classes.js';
+import { parseDXF, writeDXF, phaseFromLayer } from '../app/phasing/dxf.js';
+import { Grid, rasterRings, slopeEnvelope } from '../app/phasing/grid.js';
+import { ringArea, tidyRing, sampleRing, offsetPolyline } from '../app/phasing/geom2d.js';
+import { elementLevel, gradeRole } from '../app/phasing/stages.js';
+import { Phasing } from '../app/phasing/phasing.js';
 
 const out = document.getElementById('out');
 let fails = 0, passes = 0;
@@ -285,6 +290,61 @@ for (const [t, exp] of [['29.18512, -81.13702', [29.18512, -81.13702]], ['29.185
     const d = fitDecision(r);
     ok(!d.apply, `autofit refuses a model of other roads: confidence ${r.confidence}, apply ${d.apply} (${d.reason})${d.apply ? ' — ' + r.checks.map((c) => c.status + ' ' + c.label + ': ' + c.detail).join(' | ') : ''}`);
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Construction phasing: DXF zones, layer names, plan grid, temporary slopes, stage levels
+// ---------------------------------------------------------------------------------------------
+{
+  const ok = (cond, msg) => { cond ? passes++ : fails++; log(`${cond ? 'PASS' : 'FAIL'} ${msg}`, cond ? 'ok' : 'bad'); };
+  // layer names -> phase and zone
+  for (const [name, phase, zone] of [['PH1_ZoneA', 1, 'A'], ['PH1_C4_Loop', 1, 'C4_Loop'], ['Phase 2 Zone B', 2, 'B'], ['P3-ZC', 3, 'ZC'], ['WZ-STAGE4-North', 4, 'North'], ['Work zones', null, 'Work zones']]) {
+    const r = phaseFromLayer(name);
+    ok(r.phase === phase && r.zone === zone, `phaseFromLayer "${name}" -> ${JSON.stringify(r)}`);
+  }
+  // DXF round trip (R12 POLYLINE) and an LWPOLYLINE with a bulge (half circle on a 100 x 50 rectangle)
+  const sq = [[1000, 2000], [1100, 2000], [1100, 2080], [1000, 2080]];
+  const back = parseDXF(writeDXF([{ layer: 'PH2_Test', points: sq }]));
+  ok(back.polylines.length === 1 && back.polylines[0].layer === 'PH2_Test' && back.polylines[0].closed, `DXF round trip: ${back.polylines.length} closed polyline on ${back.polylines[0]?.layer}`);
+  check('DXF round trip area', Math.abs(ringArea(back.polylines[0].points)), 8000, 1e-6);
+  const lw = ['0', 'SECTION', '2', 'ENTITIES', '0', 'LWPOLYLINE', '8', 'PH1_Arc', '90', '4', '70', '1',
+    '10', '0', '20', '0', '10', '100', '20', '0', '42', '1', '10', '100', '20', '50', '10', '0', '20', '50', '0', 'ENDSEC', '0', 'EOF'].join('\n');
+  const lp = parseDXF(lw).polylines[0];
+  check('DXF bulge: rectangle plus half circle area', Math.abs(ringArea(lp.points)), 5000 + (Math.PI * 25 * 25) / 2, 15);
+  const inBlock = ['0', 'SECTION', '2', 'BLOCKS', '0', 'LWPOLYLINE', '8', 'PH1_X', '90', '3', '70', '1', '10', '0', '20', '0', '10', '9', '20', '0', '10', '9', '20', '9', '0', 'ENDSEC', '0', 'EOF'].join('\n');
+  ok(parseDXF(inBlock).polylines.length === 0, 'DXF: polylines inside block definitions are not zones');
+  // ring helpers
+  const cw = tidyRing([[0, 0], [0, 10], [10, 10], [10, 0]]);
+  ok(ringArea(cw) > 0, `tidyRing makes rings counter-clockwise (area ${ringArea(cw)})`);
+  const smp = sampleRing(cw, 1), s0 = smp.find((q) => q.y === 0 && q.x > 1 && q.x < 9);
+  ok(s0 && Math.abs(s0.nx) < 1e-9 && s0.ny < -0.99, `sampleRing normals point outward (bottom edge ${s0?.nx},${s0?.ny})`);
+  const off = offsetPolyline([[0, 0], [10, 0], [20, 0]], 3);
+  ok(Math.abs(off[1][1] + 3) < 1e-9, `offsetPolyline positive = right of travel (${off[1]})`);
+  // grid: zone raster and the 1:2 slope envelope
+  const G = new Grid(0, 0, 1, 200, 200);
+  const zi = rasterRings(G, [[[50, 50], [150, 50], [150, 120], [50, 120]]]);
+  let cells = 0; for (let c = 0; c < G.n; c++) if (zi[c] === 0) cells++;
+  check('rasterRings cell count = zone area', cells, 7000, 150);
+  const src = new Uint8Array(G.n), zs = new Float32Array(G.n);
+  src[100 * 200 + 100] = 1; zs[100 * 200 + 100] = 10;
+  const env = slopeEnvelope(G, src, zs, 0.5);
+  check('slope envelope 1:2 straight (40 ft -> 20 ft above)', env.upper[100 * 200 + 140] - 10, 20, 0.05);
+  check('slope envelope 1:2 diagonal (30,40 -> 50 ft -> 25 ft)', env.upper[(100 + 40) * 200 + 130] - 10, 25, 0.75);
+  check('slope envelope lower bound', 10 - env.lower[(100 - 60) * 200 + 100], 30, 0.05);
+  const blk = new Uint8Array(G.n); blk[100 * 200 + 100] = 1; // a shored source: no slope runs out of it
+  const env2 = slopeEnvelope(G, src, zs, 0.5, blk);
+  ok(env2.upper[100 * 200 + 101] === Infinity && env2.lower[100 * 200 + 101] === -Infinity, 'slope envelope: shored sources do not spread a slope');
+  // stage levels from material names
+  for (const [m, key, lvl] of [['Asphalt_Top_Course', 'asphalt', 4], ['Asphalt_Base_Course', 'asphalt', 3], ['Asph._Leveling_Binder', 'asphalt', 3], ['Aggregate_Base_Typ_A', 'aggregate', 2], ['Grass_Areas', 'sod', 4], ['Stencil', 'stripeWhite', 4.5], ['Conc._Retaining_Wall', 'concrete', 3]]) {
+    ok(elementLevel(m, key) === lvl, `elementLevel ${m} (${key}) = ${elementLevel(m, key)}, expected ${lvl}`);
+  }
+  ok(gradeRole('3D_Bridge_Model', '3D_Bridge_Model', 'concrete') === null && gradeRole('Grass_Areas', 'Grass_Areas', 'sod') === 'earth', 'gradeRole skips structures');
+  // traffic alignment names -> phases and lane counts
+  const fake = { bus: { emit() {}, on() {} }, alignments: [], models: [], project: { units: 'usft' } };
+  const ph = new Phasing(fake);
+  const nums = (name) => ph.phasesFromName(name).map((id) => (id === 'final' ? 'F' : ph.phaseIndex(id) + 1)).join(',');
+  for (const [name, exp] of [['MOT PH1-2 SR9_NB 3L', '1,2'], ['TCP Phase 3', '3'], ['MOT FINAL I-10_SB', 'F'], ['Temp detour PH2&3', '2,3']]) ok(nums(name) === exp, `phases from "${name}": ${nums(name)} (expected ${exp})`);
+  ok(nums('MOT ramp') === '1,2,3', `no phase in the name -> every phase (${nums('MOT ramp')})`);
 }
 
 log(`\n${passes} passed, ${fails} failed`, fails ? 'bad' : 'ok');

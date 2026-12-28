@@ -21,6 +21,35 @@ Close other Unreal projects and games first. The script refuses to start with le
 Unreal process (never another one) if free memory falls below 2 GB. It works in its own project,
 `Documents\CorridorViewerUnreal`, and doesn't touch your other Unreal projects.
 
+## Construction phases (work zones)
+
+1. In the viewer, set up the phases in the **Phasing** tab (work zones, stages, traffic alignments), **Show phases**,
+   then **Export phases for Unreal**. You get a `... phases unreal.zip`.
+2. In PowerShell, from this folder: `.\build-phases.ps1 -Scene "C:\path\My project phases unreal.zip"` (`-Phase 2`
+   opens on phase 2).
+3. Open `Documents\CorridorViewerUnreal\CorridorViewerUnreal.uproject`, then the `CorridorPhases` level. Each phase is
+   an Outliner folder. Switch phases in the Python console: `import corridor_phases as cp; cp.show_phase(2)`.
+
+The model is not cut: a plan mask per phase (one pixel per grid cell) decides, per pixel, which stage layers show.
+**Equipment, devices, crews and traffic.** With Blender 4.2 or later installed (found in `Program Files\Blender Foundation`,
+or pass `-Blender`), the script first builds detailed models with `blender\make_library.py`: 13 machines, barrier wall,
+drums, crash cushion, arrow board, light tower, cars, SUVs, tractor-trailers in several paints, and workers in five
+poses (standing, walking, pointing, shoveling, holding a grade rod) with orange or lime vests and white or yellow hard
+hats. They go to `/Game/CorridorLibrary/Generated`. Without Blender (or with `-Simple`) the simple models from the
+viewer are used. A static mesh of your own in `/Game/CorridorLibrary/Realistic` with the same name (for example
+`excavator`, `car_3`, `worker_orange_white` or `worker_orange_white_shovel`) wins over both: meters, +X forward,
+origin on the ground. To look at the detailed models without Unreal:
+`blender -b --factory-startup -P blender\make_library.py -- out.glb --preview previews`.
+
+Snapshots: add `-Snapshots` to save a wide and a close image of each phase in `Documents\CorridorViewerUnreal\render\phases`.
+Each phase is seen from the south-west, centered on its equipment and crews; the finished project is seen where the
+work was, as the "after" view.
+
+**Status:** works with the I-95 sample (UE 5.9, about 3 minutes with 10+ GB free): 151 meshes imported, 1,132 items
+placed in 4 phases, the phased material compiles, and the snapshots of all 4 phases were checked (stages, earthwork,
+temporary slopes, barrier wall, crash cushions, arrow board, crews, equipment and traffic). If a pavement layer shows as
+terrain, set its class in the viewer's Model tab before exporting (the class decides the look in Unreal too).
+
 ## Live walkthrough for an event (Pixel Streaming)
 
 Your computer renders and sends video; viewers only need a browser and must be on the same network.

@@ -75,7 +75,7 @@ export async function buildPackage(app, onProgress) {
     alignments: app.alignments.map((a) => ({ id: a.id, name: a.name, color: a.color, visible: a.visible, profileIndex: a.profileIndex, sourceId: a.sourceId })),
     routes: app.routes, views: app.views, activeRouteKey: app.activeRouteKey,
     materials: app.materials.toJSON(), texOn: app.materials.uniforms.uTexOn.value,
-    panos: [], props: app.props.toJSON(),
+    panos: [], props: app.props.toJSON(), phasing: app.phasing.toJSON(),
     env: app.viewer.env.toJSON(), quality: app.viewer.quality, labelDistance: app.alignView.labelDistance,
     drive: app.drive.toJSON(),
     camera: app.rig.getState(),
@@ -196,6 +196,7 @@ export async function openPackageBytes(app, bytes, label) {
     if (pj.drive && Number.isFinite(pj.drive.d)) app.drive.seek(pj.drive.d);
     app.bus.emit('drive-settings');
     await app.props.fromJSON(pj.props);
+    app.phasing.fromJSON(pj.phasing);
     // camera: first saved view, else the saved camera, else frame all
     if (app.views.length) {
       const { restoreView } = await import('../ui/panels/views.js');
@@ -224,6 +225,8 @@ function resetApp(app) {
   app.project.crs = null;
   delete app.project.imagery;
   app.setActiveRoute(null);
+  app.phasingPreview?.hide();
+  app.phasing?.fromJSON(null);
 }
 
 export { extOf };

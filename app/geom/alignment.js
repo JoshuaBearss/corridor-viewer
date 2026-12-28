@@ -272,3 +272,12 @@ export class HorizontalAlignment {
 
 /** Right-hand normal (unit) of a heading: points to the right of the direction of travel. */
 export function rightNormal(theta) { return [Math.sin(theta), -Math.cos(theta)]; }
+
+/** Traffic direction on a one-way alignment from its name ("NB", "SB", "EB", "WB"): 'ahead' or 'back' on station. */
+export function guessDirection(a) {
+  const m = String(a.name).toUpperCase().match(/(?:^|[^A-Z])([NSEW])B(?![A-Z])/);
+  if (!m) return 'ahead';
+  const p = a.h.evaluate(0), q = a.h.evaluate(a.h.length), dE = q.x - p.x, dN = q.y - p.y;
+  const along = { N: dN, S: -dN, E: dE, W: -dE }[m[1]];
+  return along >= 0 ? 'ahead' : 'back';
+}

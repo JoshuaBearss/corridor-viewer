@@ -104,6 +104,38 @@ const FRAG_MAP = /* glsl */ `
 }
 `;
 
+// Construction phasing (app/phasing): a plan texture tells each fragment whether its layer is shown in the current
+// phase. R = highest proposed stage level built here (/4), G = existing model shown, B = existing ground shown.
+// Proposed vertices carry their stage level in `cvLevel` (0 = shown from clearing on ... 4 = final only).
+export const PHASE_ROLES = ['proposed', 'existing', 'ground'];
+const PHASE_DECL = /* glsl */ `
+uniform sampler2D uPhaseTex;
+uniform vec4 uPhaseRect; // plan origin of the texture (scene x, north offset) and 1 / size
+uniform float uPhaseOn;
+varying float vCvLevel;
+varying vec3 vCvPos;
+`;
+function phaseTest(role) {
+  const cond = role === 'proposed' ? 'cvM.r * 4.0 < vCvLevel - 0.5' : role === 'existing' ? 'cvM.g < 0.5' : 'cvM.b < 0.5';
+  return /* glsl */ `
+  if (uPhaseOn > 0.5) {
+    vec2 cvUV = vec2((vCvPos.x - uPhaseRect.x) * uPhaseRect.z, (-vCvPos.z - uPhaseRect.y) * uPhaseRect.w);
+    if (cvUV.x >= 0.0 && cvUV.y >= 0.0 && cvUV.x <= 1.0 && cvUV.y <= 1.0) {
+      vec4 cvM = texture(uPhaseTex, cvUV);
+      if (${cond}) discard;
+    }${role === 'proposed' ? '' : ' else discard; // outside the phasing area only the proposed model shows'}
+  }`;
+}
+const PHASE_VERT = /* glsl */ `
+#ifdef CV_LEVEL_ATTR
+vCvLevel = cvLevel;
+#else
+vCvLevel = 0.0;
+#endif
+vCvPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+`;
+function phaseVertDecl(role) { return (role === 'proposed' ? '#define CV_LEVEL_ATTR\nattribute float cvLevel;\n' : '') + PHASE_DECL; }
+
 export class MaterialManager {
   constructor(bus) {
     this.bus = bus;
@@ -119,18 +151,37 @@ export class MaterialManager {
       uDetail: { value: 1 },
       uFeet: { value: 1 },
     };
+    this.phaseUniforms = { uPhaseTex: { value: null }, uPhaseRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uPhaseOn: { value: 0 } };
     this.material = this._makeMaterial();
     this.depthMaterial = this._makeDepthMaterial();
+    this._phased = new Map();
     this.renderer = null;
   }
 
-  _makeMaterial() {
+  /** Material pair for a construction-phasing role ('proposed' | 'existing' | 'ground'); see PHASE_DECL. */
+  phasedMaterials(role) {
+    if (!PHASE_ROLES.includes(role)) return { material: this.material, depth: this.depthMaterial };
+    let p = this._phased.get(role);
+    if (!p) this._phased.set(role, (p = { material: this._makeMaterial(role), depth: this._makeDepthMaterial(role) }));
+    return p;
+  }
+
+  _makeMaterial(role = null) {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\n' + VERT_DECL)
         .replace('#include <fog_vertex>', '#include <fog_vertex>\n' + VERT_MAIN);
+      if (role) {
+        Object.assign(shader.uniforms, this.phaseUniforms);
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\n' + phaseVertDecl(role))
+          .replace('#include <fog_vertex>', '#include <fog_vertex>\n' + PHASE_VERT);
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\n' + PHASE_DECL)
+          .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + phaseTest(role));
+      }
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\n' + FRAG_DECL)
         .replace('#include <map_fragment>', FRAG_MAP)
@@ -149,11 +200,11 @@ export class MaterialManager {
         }`)
         .replace('#include <metalnessmap_fragment>', `float metalnessFactor = ((int(uClassB[vClass].w + 0.5) & ${FLAG_METAL}) != 0) ? 0.8 : 0.0;`);
     };
-    m.customProgramCacheKey = () => 'cv-road-v2';
+    m.customProgramCacheKey = () => 'cv-road-v2' + (role ? '-' + role : '');
     return m;
   }
 
-  _makeDepthMaterial() {
+  _makeDepthMaterial(role = null) {
     const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uClassB = this.uniforms.uClassB;
@@ -163,8 +214,17 @@ export class MaterialManager {
         { int c = int(classId + 0.5);
           if (c >= ${MAX_CLASSES}) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
           else if ((int(uClassB[c].w + 0.5) & ${FLAG_HIDDEN | 16}) != 0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`);
+      if (role) {
+        Object.assign(shader.uniforms, this.phaseUniforms);
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\n' + phaseVertDecl(role))
+          .replace('#include <clipping_planes_vertex>', '#include <clipping_planes_vertex>\n' + PHASE_VERT);
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\n' + PHASE_DECL)
+          .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + phaseTest(role));
+      }
     };
-    m.customProgramCacheKey = () => 'cv-road-depth-v1';
+    m.customProgramCacheKey = () => 'cv-road-depth-v1' + (role ? '-' + role : '');
     return m;
   }
 

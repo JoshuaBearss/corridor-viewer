@@ -5,10 +5,12 @@
 
 ## In progress
 
-(nothing)
-
 ## Up next
 
+- [ ] Phasing: small islands of a built layer can float over a temporary slope (I-95 sample, phase 2, D1 loop by the
+      bridge: a base-course slab about 15 x 6 ft beside the pickup). Same in the viewer, so it comes from `compose.js`
+      (unclamped cells surrounded by clamped ones); clean up small unclamped islands. Then per-phase 360° renders.
+      Ideas: existing-roadway removal by stage.
 - [ ] Pixel Streaming from a second computer: only tried on one computer. Run `unreal/stream-event.ps1` on the event network and open the
       watch-only address elsewhere (Windows firewall: private networks only). Epic had no UE 5.9 web server branch on 2026-12-22; 5.8 is pinned.
 - [ ] Optional: UE 5.9 has an *experimental* web (WebAssembly/WebGPU) export. It makes a set of files for a web server, so it
@@ -30,6 +32,64 @@
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-28 · Claude Code: phasing in Unreal checked with snapshots
+- Ran `build-phases.ps1 -Snapshots` on the I-95 sample (UE 5.9, ~3 min, lowest free memory 10.4 GB): the phased
+  material compiles, 1,132 items placed, 8 snapshots. Fixed what they showed:
+  - earthwork rendered near white: its vertex colors are tuned for the viewer and the level's fixed exposure lifts them
+    to white; `corridor_phases.py` now tints the earth instance (`#886d49`), so it renders as sand like the viewer.
+  - `snap_phases.py` aimed the finished project at the per-axis median of all traffic (an empty field at the wrong
+    height); it now centers on the placed item nearest the middle of the work, and the finished project looks where the
+    work of all phases was ("after" view).
+  - finished-project cars drove on a terrain-colored road: the model's I-95 NB pavement is a DTM
+    (`DTMTriangles_ep_...`) that classifies as terrain, in the viewer too. Not a phasing bug; the sample setup
+    (`out/make-i95-workzones.js`, not committed) now sets it to asphalt, and the README says to fix classes in the Model tab.
+- Verified: all 8 snapshots looked at (contact sheet `out/phases_unreal_snapshots.jpg`): stages, sand earthwork and
+  1:2 slopes, barrier wall, crash cushions, arrow board, crews and equipment at the right scale and yaw, traffic on
+  asphalt, finished ramp. Compared with the viewer at the same spots. **Not verified:** opening the level in the editor
+  by hand and switching phases there with `cp.show_phase(n)`; a floating base-course slab remains (see Up next).
+
+### 2026-12-27 · Claude Code: phasing part 2, detailed models and the Unreal build run
+- `unreal/blender/make_library.py` (Blender 5.3, headless, ~13 s): 62 models named as the viewer's library, in meters,
+  +X forward: barrier (F-shape), drum, crash cushion, arrow board (caution bar), 13 machines, light tower, pickup,
+  car/suv x9 paints, tractor-trailer x3, workers in 5 poses x 2 vests x 2 hats (skin-modifier bodies, vest stripes,
+  gloves, boots, shovel / grade rod + clipboard). `--preview <folder>` renders Eevee previews. No logos or brand names.
+- Export: crew items carry `pose`; Unreal looks up `worker_<vest>_<hat>_<pose>` first. Lookup order: your own meshes in
+  `/Game/CorridorLibrary/Realistic` > generated (`/Game/CorridorLibrary/Generated`, from `CV_REALISTIC`) > simple.
+  `build-phases.ps1` finds Blender, builds `$Work\library\realistic.glb` when missing or older than the script
+  (`-Simple` skips, `-Blender` path), `-Snapshots` runs new `snap_phases.py` (wide + near PNG per phase).
+- `corridor_phases.py`: phase switching now sets component visibility (saved, seen by scene captures), not the
+  editor-only temporary hide; `show_phase(n, save=False)` for scripts.
+- Verified: previews of every model looked right (after thickening the workers). First Unreal run on the I-95 export:
+  imports OK (151 meshes incl. the 62 detailed), level built, 1,122 items placed, phase 1 shown. Its log showed
+  **M_CV_Phased failing to compile**: the PhaseMask default texture was sRGB with a linear-color sampler. Fixed (the
+  first phase mask is the default). **Not verified:** the rerun with the fix was stopped by the memory guard at 1.8 GB
+  free (the user's PeopleLibrary editor used 24 GB), so the fixed material, the look in Unreal and `snap_phases.py`
+  are untested, and the work project's phase materials may be half rebuilt until the next full run.
+
+### 2026-12-27 · Claude Code: construction phasing (work zones) in the viewer, export for Unreal
+- New **Phasing** tab (`app/ui/panels/workzones.js`) and `app/phasing/`: phases contain work zones (DXF closed polylines,
+  layer names like `PH1_ZoneA` give phase and zone; or drawn on the model); each zone has a stage while under construction
+  (clearing, earthwork, base, pavement and structures, final). File roles: proposed, existing roadway, existing ground (TIN).
+  Traffic (MOT) alignments: tick them, set phases ("Find by name" reads `PH1-2`, `FINAL`, `3L` from names), lanes, side, direction.
+- `compose.js` rasters everything on a 1.5 ft plan grid per phase: a mask (R stage level, G existing, B ground) that the
+  shader uses to discard per pixel (`material.js` `phasedMaterials(role)`; the model is never cut), an earthwork mesh with
+  1:2 temporary slopes (envelope from not-started zones and from unchanged ground; finished zones only slope to
+  not-started ones), sheet-pile shoring where an edge next to traffic drops > 5 ft. `traffic.js`: lanes, barrier wall
+  (drums while clearing), crash cushion, arrow board, advance signs and message sign, temporary striping, vehicles.
+  `site.js` + `models.js`: equipment by stage and crews (simple procedural models). `preview.js` shows a phase in 3D.
+- Saved in `.cdproj` (`phasing` key). `.dxf` files can be dropped. `guessDirection` moved to `app/geom/alignment.js`
+  (props.js re-exports it) so the phasing logic has no three.js import.
+- Export: Phasing > **Export phases for Unreal** (`unreal-phases.js`): scene.glb split by role/level/class, per-phase
+  masks + glb + placements, library.glb, class textures. Unreal: `unreal/build-phases.ps1` → `corridor_phases.py`.
+- Verified: geom-test **PASS 153** (31 new phasing checks). In the browser with the I-95 model and sample data: 3 phases
+  + finished build in 1.3–3.8 s; checked phases 1–3 up close (paver train on C2, grader on base, barrier wall and crash
+  cushion beside US-1 traffic, phase 3 widening with barrier along its full length, temporary striping on shifted lanes).
+  Export zip built (42 MB). **Not verified:** the Unreal scripts were not run (an open Unreal editor used 39 GB; only
+  1.8 GB free); the drawing tool was not tried by hand; Share (single HTML) with phasing not tried.
+- Sample data (I-95, private, never commit): `out/make-i95-workzones.js` writes `out/I95 existing ground sample.xml`
+  (synthesized TIN), `out/I95 MOT alignments sample.xml`, `out/I95 work zones sample.dxf`. In the browser console:
+  `(await import('/out/make-i95-workzones.js')).setup(cv)` loads them.
 
 ### 2026-12-22 · Claude Code: Pixel Streaming trial (Unreal walkthrough in the browser)
 - Works on this computer: UE 5.9 with Epic's **UE5.8** web server (pinned commit), VP8, 1280x720. Two viewers at 30 fps each;

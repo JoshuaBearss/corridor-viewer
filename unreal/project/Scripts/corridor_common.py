@@ -21,10 +21,15 @@ def actors():
     return unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
 
-def import_scene(folder):
-    glb = os.path.join(folder, 'scene.glb')
+def import_scene(folder, dest=DEST, mark_name='corridor-import.txt'):
+    return import_glb(os.path.join(folder, 'scene.glb'), dest, mark_name)
+
+
+def import_glb(glb, dest, mark_name, allow_empty=False):
+    """Import a .glb into the content folder dest (skipped when that file was imported there already)."""
+    DEST = dest
     stamp = '%d-%d' % (os.path.getsize(glb), int(os.path.getmtime(glb)))
-    mark = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), 'corridor-import.txt')
+    mark = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), mark_name)
     done = os.path.exists(mark) and open(mark).read() == stamp
     if not done or not eal.does_directory_exist(DEST):
         if eal.does_directory_exist(DEST):
@@ -44,8 +49,8 @@ def import_scene(folder):
             f.write(stamp)
     meshes = [eal.load_asset(p) for p in eal.list_assets(DEST, recursive=True, include_folder=False)]
     meshes = [m for m in meshes if isinstance(m, unreal.StaticMesh)]
-    log('%d meshes' % len(meshes))
-    if not meshes:
+    log('%d meshes from %s' % (len(meshes), os.path.basename(glb)))
+    if not meshes and not allow_empty:
         raise RuntimeError('No meshes were imported from ' + glb)
     return meshes
 
@@ -88,11 +93,12 @@ def no_collision(c):
     c.set_collision_profile_name('NoCollision')
 
 
-def build_level(folder):
+def build_level(folder, dest=DEST, map_path=MAP, mark_name='corridor-import.txt'):
     """New level with the scene, ground, sun, sky, clouds and fixed exposure. Returns the views.json data."""
+    MAP = map_path
     with open(os.path.join(folder, 'views.json'), encoding='utf-8') as f:
         meta = json.load(f)
-    meshes = import_scene(folder)
+    meshes = import_scene(folder, dest, mark_name)
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     if eal.does_asset_exist(MAP):
         les.load_level(MAP)
