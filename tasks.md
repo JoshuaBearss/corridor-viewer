@@ -5,15 +5,12 @@
 
 ## In progress
 
-- 2026-12-27 · Claude Code · branch `claude/work-zones`: construction phasing, part 2: run the Unreal build
-  (`unreal/build-phases.ps1`) and realistic equipment and crews. Files: `unreal/project/Scripts/corridor_phases.py`,
-  `unreal/build-phases.ps1`, `app/phasing/models.js`.
-
 ## Up next
 
-- [ ] Phasing: run `unreal/build-phases.ps1` with the I-95 export and fix what Unreal reports (material node pins, the
-      importer's mesh names); then per-phase 360° renders. Realistic equipment and crews (Blender) into
-      `/Game/CorridorLibrary/Realistic`. Phasing ideas: existing-roadway model removal by stage, volume-based traffic.
+- [ ] Phasing: with ~10 GB free (close other Unreal editors), run
+      `unreal/build-phases.ps1 -Scene "out\I95 phases unreal.zip" -Snapshots`; check the snapshots in
+      `Documents\CorridorViewerUnreal\render\phases` (phase mask cut-offs, earthwork, devices, model scale/yaw of the
+      detailed models), fix what shows. Then per-phase 360° renders. Ideas: existing-roadway removal by stage.
 - [ ] Pixel Streaming from a second computer: only tried on one computer. Run `unreal/stream-event.ps1` on the event network and open the
       watch-only address elsewhere (Windows firewall: private networks only). Epic had no UE 5.9 web server branch on 2026-12-22; 5.8 is pinned.
 - [ ] Optional: UE 5.9 has an *experimental* web (WebAssembly/WebGPU) export. It makes a set of files for a web server, so it
@@ -35,6 +32,24 @@
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-27 · Claude Code: phasing part 2, detailed models and the Unreal build run
+- `unreal/blender/make_library.py` (Blender 5.3, headless, ~13 s): 62 models named as the viewer's library, in meters,
+  +X forward: barrier (F-shape), drum, crash cushion, arrow board (caution bar), 13 machines, light tower, pickup,
+  car/suv x9 paints, tractor-trailer x3, workers in 5 poses x 2 vests x 2 hats (skin-modifier bodies, vest stripes,
+  gloves, boots, shovel / grade rod + clipboard). `--preview <folder>` renders Eevee previews. No logos or brand names.
+- Export: crew items carry `pose`; Unreal looks up `worker_<vest>_<hat>_<pose>` first. Lookup order: your own meshes in
+  `/Game/CorridorLibrary/Realistic` > generated (`/Game/CorridorLibrary/Generated`, from `CV_REALISTIC`) > simple.
+  `build-phases.ps1` finds Blender, builds `$Work\library\realistic.glb` when missing or older than the script
+  (`-Simple` skips, `-Blender` path), `-Snapshots` runs new `snap_phases.py` (wide + near PNG per phase).
+- `corridor_phases.py`: phase switching now sets component visibility (saved, seen by scene captures), not the
+  editor-only temporary hide; `show_phase(n, save=False)` for scripts.
+- Verified: previews of every model looked right (after thickening the workers). First Unreal run on the I-95 export:
+  imports OK (151 meshes incl. the 62 detailed), level built, 1,122 items placed, phase 1 shown. Its log showed
+  **M_CV_Phased failing to compile**: the PhaseMask default texture was sRGB with a linear-color sampler. Fixed (the
+  first phase mask is the default). **Not verified:** the rerun with the fix was stopped by the memory guard at 1.8 GB
+  free (the user's PeopleLibrary editor used 24 GB), so the fixed material, the look in Unreal and `snap_phases.py`
+  are untested, and the work project's phase materials may be half rebuilt until the next full run.
 
 ### 2026-12-27 · Claude Code: construction phasing (work zones) in the viewer, export for Unreal
 - New **Phasing** tab (`app/ui/panels/workzones.js`) and `app/phasing/`: phases contain work zones (DXF closed polylines,

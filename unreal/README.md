@@ -31,10 +31,22 @@ Unreal process (never another one) if free memory falls below 2 GB. It works in 
    an Outliner folder. Switch phases in the Python console: `import corridor_phases as cp; cp.show_phase(2)`.
 
 The model is not cut: a plan mask per phase (one pixel per grid cell) decides, per pixel, which stage layers show.
-Devices, equipment, crews and vehicles are simple models for now; a static mesh with the same name in
-`/Game/CorridorLibrary/Realistic` (for example `excavator`, `barrier`, `worker_orange_white`) replaces the simple one.
+**Equipment, devices, crews and traffic.** With Blender 4.2 or later installed (found in `Program Files\Blender Foundation`,
+or pass `-Blender`), the script first builds detailed models with `blender\make_library.py`: 13 machines, barrier wall,
+drums, crash cushion, arrow board, light tower, cars, SUVs, tractor-trailers in several paints, and workers in five
+poses (standing, walking, pointing, shoveling, holding a grade rod) with orange or lime vests and white or yellow hard
+hats. They go to `/Game/CorridorLibrary/Generated`. Without Blender (or with `-Simple`) the simple models from the
+viewer are used. A static mesh of your own in `/Game/CorridorLibrary/Realistic` with the same name (for example
+`excavator`, `car_3`, `worker_orange_white` or `worker_orange_white_shovel`) wins over both: meters, +X forward,
+origin on the ground. To look at the detailed models without Unreal:
+`blender -b --factory-startup -P blender\make_library.py -- out.glb --preview previews`.
 
-**Status:** written, not yet run in Unreal.
+Snapshots: add `-Snapshots` to save a wide and a close image of each phase in `Documents\CorridorViewerUnreal\render\phases`.
+
+**Status:** run once with the I-95 sample (UE 5.9): every file imported (62 detailed models), the level built with
+1,122 placed items in 4 phases. That run showed the phased material failing to compile (fixed since); the fixed
+material and the snapshots are not verified yet, because the next run stopped for low memory (another Unreal editor
+was using 24 GB).
 
 ## Live walkthrough for an event (Pixel Streaming)
 

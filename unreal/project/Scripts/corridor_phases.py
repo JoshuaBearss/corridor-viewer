@@ -6,8 +6,9 @@ Outliner folders "Phase <n> ...". Switch phases in the editor's Python console:
 
     import corridor_phases as cp; cp.show_phase(2)
 
-Realistic models: a static mesh in /Game/CorridorLibrary/Realistic with a library name (barrier, excavator,
-worker_orange_white, car_3, ...) replaces the simple one; same size, +X forward, origin on the ground.
+Detailed models: unreal/blender/make_library.py builds them (Blender), imported into /Game/CorridorLibrary/Generated.
+A static mesh of your own in /Game/CorridorLibrary/Realistic with a library name (barrier, excavator, car_3,
+worker_orange_white or worker_orange_white_shovel, ...) wins over both; same size, +X forward, origin on the ground.
 """
 import json
 import os
@@ -18,6 +19,7 @@ import corridor_common as cc
 ROOT = '/Game/Phasing'
 SCENE = ROOT + '/Scene'
 LIB = ROOT + '/Library'
+GEN = '/Game/CorridorLibrary/Generated'
 REAL = '/Game/CorridorLibrary/Realistic'
 MAP = '/Game/CorridorPhases'
 eal, mel = cc.eal, cc.mel
@@ -65,6 +67,9 @@ def import_all(folder):
     meta = load_meta(folder)
     cc.import_scene(folder, SCENE, 'phases-scene.txt')
     cc.import_glb(os.path.join(folder, 'library.glb'), LIB, 'phases-library.txt')
+    real = os.environ.get('CV_REALISTIC')
+    if real and os.path.exists(real):
+        cc.import_glb(real, GEN, 'phases-generated.txt')
     for p in meta['phases']:
         if p.get('glb'):
             n = p['index'] + 1
@@ -128,7 +133,7 @@ def look(m, node, link, textured):
     mel.connect_material_property(node(E.MaterialExpressionScalarParameter, -400, 220, parameter_name='Metallic', default_value=0.0), '', unreal.MaterialProperty.MP_METALLIC)
 
 
-def phased_master():
+def phased_master(mask):
     """M_CV_Phased: the class look, plus an opacity mask from the phase texture at this pixel's plan position.
 
     u = (X - MaskX0) * MaskInvW, v = (-Y - MaskN0) * MaskInvH (cm; Unreal Y points south).
@@ -160,7 +165,8 @@ def phased_master():
     uv = node(E.MaterialExpressionAppendVector, -1400, 640)
     link(u2, uv, 'A')
     link(v2, uv, 'B')
-    tex = node(E.MaterialExpressionTextureSampleParameter2D, -1200, 600, parameter_name='PhaseMask', texture=eal.load_asset('/Engine/EngineResources/WhiteSquareTexture'), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    # the default must be a linear texture like the masks themselves (an sRGB one does not compile)
+    tex = node(E.MaterialExpressionTextureSampleParameter2D, -1200, 600, parameter_name='PhaseMask', texture=mask, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     link(uv, tex, 'UVs')
     # proposed: saturate((R * 4 + 0.5 - Level) * 1000)
     r4 = node(E.MaterialExpressionMultiply, -900, 520, const_b=4.0)
@@ -251,7 +257,7 @@ def linear(hex_color):
 
 def build_materials(meta):
     """MI_CV_PhaseState (the current phase's mask) and one instance of it per model mesh; plain instances."""
-    phased, plain = phased_master(), plain_master()
+    phased, plain = phased_master(texture('%s/Masks/%s' % (ROOT, asset_name(meta['phases'][0]['mask'])), 'mask')), plain_master()
     mk = meta['mask']
     state = instance('MI_CV_PhaseState', phased, {
         'MaskX0': mk['x0'], 'MaskN0': mk['n0'], 'MaskInvW': 1.0 / mk['width'], 'MaskInvH': 1.0 / mk['height'], 'PhaseOn': 1,
@@ -292,13 +298,19 @@ def plain_name(m):
 _LIB = {}
 
 
-def library(name, solid):
+def library(name, solid, pose=None):
+    """Best model for a library name: your own (Realistic), then generated, then the simple one; a model for the
+    pose (worker_orange_white_shovel) wins over the plain name in the same folder."""
     if not _LIB:
-        for folder in (LIB, REAL):  # realistic models last, so they win
+        for rank, folder in enumerate((LIB, GEN, REAL)):
             for m in meshes_in(folder):
-                _LIB[plain_name(m)] = (m, folder == REAL)
-    m, real = _LIB.get(name, (None, False))
-    if m and not real and m.get_material(0) != solid:
+                _LIB[plain_name(m)] = (m, rank)
+    keys = ([name + '_' + pose] if pose else []) + [name]
+    found = [(_LIB[k][1], -i, _LIB[k][0]) for i, k in enumerate(keys) if k in _LIB]
+    if not found:
+        return None
+    rank, _, m = max(found, key=lambda f: f[:2])
+    if rank == 0 and m.get_material(0) != solid:
         m.set_material(0, solid)
         eal.save_loaded_asset(m)
     return m
@@ -337,7 +349,7 @@ def build(folder):
             a.static_mesh_component.set_static_mesh(m)
             tag(a, fold, name)
         for it in p['items']:
-            mesh = library(it['mesh'], mats['plain_solid'])
+            mesh = library(it['mesh'], mats['plain_solid'], it.get('pose'))
             if not mesh:
                 continue
             x, y, z = it['loc']
@@ -353,7 +365,7 @@ def build(folder):
     return views
 
 
-def show_phase(n, meta=None):
+def show_phase(n, meta=None, save=True):
     """Show phase n (1-based; the last one is the finished project): its mask and its actors."""
     meta = meta or load_meta(os.environ.get('CV_SCENE') or os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), 'scene'))
     p = meta['phases'][max(0, min(len(meta['phases']), n) - 1)]
@@ -368,6 +380,8 @@ def show_phase(n, meta=None):
             continue
         hide = want not in tags
         a.set_actor_hidden_in_game(hide)
-        a.set_is_temporarily_hidden_in_editor(hide)
-    unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
+        a.static_mesh_component.set_visibility(not hide)
+    if save:
+        unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
     log('showing %s' % p['name'])
+    return p

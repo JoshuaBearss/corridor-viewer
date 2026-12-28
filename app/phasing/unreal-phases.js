@@ -118,13 +118,17 @@ export async function buildPhasesForUnreal(app, onProgress) {
       const it = { mesh, loc: ue(d.x, d.y, d.z), yaw: yaw(d.yaw) };
       if (sx !== 1) it.sx = +sx.toFixed(3);
       items.push(it);
+      return it;
     };
     for (const d of P.devices) {
       if (d.type === 'sign' || d.type === 'pcms') continue;
       put(d.type, () => modelGeometry(d.type), d, d.type === 'barrier' ? (d.len || 12.5 * ft) / (12.5 * ft) : 1);
     }
     for (const e of P.equipment) put(e.type, () => modelGeometry(e.type), e);
-    for (const c of P.crews) put(`worker_${c.vest}_${c.hat}`, () => modelGeometry('worker', `${c.vest}/${c.hat}`), c);
+    for (const c of P.crews) {
+      const it = put(`worker_${c.vest}_${c.hat}`, () => modelGeometry('worker', `${c.vest}/${c.hat}`), c);
+      if (c.pose) it.pose = c.pose; // detailed models come per pose: worker_orange_white_shovel
+    }
     for (const v of P.vehicles) {
       const paint = v.kind === 'truck' ? v.color % 3 : v.color;
       put(`${v.kind}_${paint}`, () => tinted(vehicleGeometry(v.kind), PAINT[paint]), v);
