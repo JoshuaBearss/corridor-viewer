@@ -4,6 +4,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { isImperial, speedToUnitsPerSec } from '../core/units.js';
+import { guessDirection } from '../geom/alignment.js';
+
+export { guessDirection };
 
 export const PROPS_DEFAULTS = {
   trees: false, treeDensity: 0.5, treeKind: 'mixed', // 'mixed' | 'broadleaf' | 'palm'
@@ -80,7 +83,7 @@ function trunk(kind) {
 }
 
 /** Vehicle body in feet, front toward +x. Vertex colors: white = body paint (tinted per vehicle). */
-function vehicleGeometry(kind) {
+export function vehicleGeometry(kind) {
   const parts = [];
   const add = (g, col) => { const n = g.attributes.position.count, a = new Float32Array(n * 3), c = new THREE.Color(col); for (let i = 0; i < n; i++) c.toArray(a, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); parts.push(g.index ? g.toNonIndexed() : g); };
   const extrude = (pts, width, col, inset = 0) => {
@@ -187,15 +190,6 @@ export function placeTrees(app, density, clear, max = 2600) {
     out.push(p);
   }
   return out;
-}
-
-/** Travel direction from names such as "I-95_NB": compares the compass direction with the stationing. */
-export function guessDirection(a) {
-  const m = String(a.name).toUpperCase().match(/(?:^|[^A-Z])([NSEW])B(?![A-Z])/);
-  if (!m) return 'ahead';
-  const p = a.h.evaluate(0), q = a.h.evaluate(a.h.length), dE = q.x - p.x, dN = q.y - p.y;
-  const along = { N: dN, S: -dN, E: dE, W: -dE }[m[1]];
-  return along >= 0 ? 'ahead' : 'back';
 }
 
 export class Props {

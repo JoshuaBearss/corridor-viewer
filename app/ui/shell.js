@@ -8,6 +8,7 @@ import { alignmentsPanel } from './panels/alignments.js';
 import { drivePanel } from './panels/drive.js';
 import { viewsPanel } from './panels/views.js';
 import { toolsPanel } from './panels/tools.js';
+import { workzonesPanel } from './panels/workzones.js';
 import { createHUD } from './hud.js';
 import { createDriveBar } from './drivebar.js';
 import { createMinimap } from './minimap.js';
@@ -15,7 +16,7 @@ import { installInteraction } from './interact.js';
 
 const LOGO = `<svg viewBox="0 0 24 24" fill="none"><path d="M3 20 C 8 14, 10 9, 12 4" stroke="#ffd54a" stroke-width="2.2" stroke-linecap="round"/><path d="M21 20 C 16 14, 14 9, 12 4" stroke="#3b9eff" stroke-width="2.2" stroke-linecap="round"/><path d="M12 8v2M12 13v2M12 18v2" stroke="#dbe3ea" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 
-export const ACCEPT = '.fbx,.obj,.mtl,.prj,.xml,.landxml,.cdproj,.zip,.jpg,.jpeg,.png,.mp4,.webm,.dgn,.ce';
+export const ACCEPT = '.fbx,.obj,.mtl,.prj,.xml,.landxml,.cdproj,.zip,.jpg,.jpeg,.png,.mp4,.webm,.dgn,.ce,.dxf';
 
 export function createShell(app, root) {
   clear(root);
@@ -79,7 +80,7 @@ export function createShell(app, root) {
       toolhint.classList.toggle('show', !!text);
     },
     mount() {
-      const defs = [projectPanel, modelPanel, materialsPanel, alignmentsPanel, drivePanel, viewsPanel, toolsPanel];
+      const defs = [projectPanel, modelPanel, materialsPanel, alignmentsPanel, drivePanel, viewsPanel, workzonesPanel, toolsPanel];
       for (const make of defs) {
         const p = make(app);
         p.el.classList.add('panel');

@@ -93,6 +93,7 @@ input[type=color] { width: 34px; height: 26px; padding: 1px; border: 1px solid v
 .row .val { font-family: var(--mono); font-size: 12px; min-width: 56px; text-align: right; color: var(--text); }
 .stack { display: flex; flex-direction: column; gap: 6px; }
 .wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; border: 1px solid var(--line, #2c3440); border-radius: 12px; font-size: 12px; cursor: pointer; }
 
 .card { background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; margin: 6px 0; }
 .card.sel { border-color: var(--accent); }

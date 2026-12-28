@@ -21,6 +21,21 @@ Close other Unreal projects and games first. The script refuses to start with le
 Unreal process (never another one) if free memory falls below 2 GB. It works in its own project,
 `Documents\CorridorViewerUnreal`, and doesn't touch your other Unreal projects.
 
+## Construction phases (work zones)
+
+1. In the viewer, set up the phases in the **Phasing** tab (work zones, stages, traffic alignments), **Show phases**,
+   then **Export phases for Unreal**. You get a `... phases unreal.zip`.
+2. In PowerShell, from this folder: `.\build-phases.ps1 -Scene "C:\path\My project phases unreal.zip"` (`-Phase 2`
+   opens on phase 2).
+3. Open `Documents\CorridorViewerUnreal\CorridorViewerUnreal.uproject`, then the `CorridorPhases` level. Each phase is
+   an Outliner folder. Switch phases in the Python console: `import corridor_phases as cp; cp.show_phase(2)`.
+
+The model is not cut: a plan mask per phase (one pixel per grid cell) decides, per pixel, which stage layers show.
+Devices, equipment, crews and vehicles are simple models for now; a static mesh with the same name in
+`/Game/CorridorLibrary/Realistic` (for example `excavator`, `barrier`, `worker_orange_white`) replaces the simple one.
+
+**Status:** written, not yet run in Unreal.
+
 ## Live walkthrough for an event (Pixel Streaming)
 
 Your computer renders and sends video; viewers only need a browser and must be on the same network.

@@ -5,10 +5,15 @@
 
 ## In progress
 
-(nothing)
+- 2026-12-27 · Claude Code · branch `claude/work-zones`: construction phasing, part 2: run the Unreal build
+  (`unreal/build-phases.ps1`) and realistic equipment and crews. Files: `unreal/project/Scripts/corridor_phases.py`,
+  `unreal/build-phases.ps1`, `app/phasing/models.js`.
 
 ## Up next
 
+- [ ] Phasing: run `unreal/build-phases.ps1` with the I-95 export and fix what Unreal reports (material node pins, the
+      importer's mesh names); then per-phase 360° renders. Realistic equipment and crews (Blender) into
+      `/Game/CorridorLibrary/Realistic`. Phasing ideas: existing-roadway model removal by stage, volume-based traffic.
 - [ ] Pixel Streaming from a second computer: only tried on one computer. Run `unreal/stream-event.ps1` on the event network and open the
       watch-only address elsewhere (Windows firewall: private networks only). Epic had no UE 5.9 web server branch on 2026-12-22; 5.8 is pinned.
 - [ ] Optional: UE 5.9 has an *experimental* web (WebAssembly/WebGPU) export. It makes a set of files for a web server, so it
@@ -30,6 +35,30 @@
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-27 · Claude Code: construction phasing (work zones) in the viewer, export for Unreal
+- New **Phasing** tab (`app/ui/panels/workzones.js`) and `app/phasing/`: phases contain work zones (DXF closed polylines,
+  layer names like `PH1_ZoneA` give phase and zone; or drawn on the model); each zone has a stage while under construction
+  (clearing, earthwork, base, pavement and structures, final). File roles: proposed, existing roadway, existing ground (TIN).
+  Traffic (MOT) alignments: tick them, set phases ("Find by name" reads `PH1-2`, `FINAL`, `3L` from names), lanes, side, direction.
+- `compose.js` rasters everything on a 1.5 ft plan grid per phase: a mask (R stage level, G existing, B ground) that the
+  shader uses to discard per pixel (`material.js` `phasedMaterials(role)`; the model is never cut), an earthwork mesh with
+  1:2 temporary slopes (envelope from not-started zones and from unchanged ground; finished zones only slope to
+  not-started ones), sheet-pile shoring where an edge next to traffic drops > 5 ft. `traffic.js`: lanes, barrier wall
+  (drums while clearing), crash cushion, arrow board, advance signs and message sign, temporary striping, vehicles.
+  `site.js` + `models.js`: equipment by stage and crews (simple procedural models). `preview.js` shows a phase in 3D.
+- Saved in `.cdproj` (`phasing` key). `.dxf` files can be dropped. `guessDirection` moved to `app/geom/alignment.js`
+  (props.js re-exports it) so the phasing logic has no three.js import.
+- Export: Phasing > **Export phases for Unreal** (`unreal-phases.js`): scene.glb split by role/level/class, per-phase
+  masks + glb + placements, library.glb, class textures. Unreal: `unreal/build-phases.ps1` → `corridor_phases.py`.
+- Verified: geom-test **PASS 153** (31 new phasing checks). In the browser with the I-95 model and sample data: 3 phases
+  + finished build in 1.3–3.8 s; checked phases 1–3 up close (paver train on C2, grader on base, barrier wall and crash
+  cushion beside US-1 traffic, phase 3 widening with barrier along its full length, temporary striping on shifted lanes).
+  Export zip built (42 MB). **Not verified:** the Unreal scripts were not run (an open Unreal editor used 39 GB; only
+  1.8 GB free); the drawing tool was not tried by hand; Share (single HTML) with phasing not tried.
+- Sample data (I-95, private, never commit): `out/make-i95-workzones.js` writes `out/I95 existing ground sample.xml`
+  (synthesized TIN), `out/I95 MOT alignments sample.xml`, `out/I95 work zones sample.dxf`. In the browser console:
+  `(await import('/out/make-i95-workzones.js')).setup(cv)` loads them.
 
 ### 2026-12-22 · Claude Code: Pixel Streaming trial (Unreal walkthrough in the browser)
 - Works on this computer: UE 5.9 with Epic's **UE5.8** web server (pinned commit), VP8, 1280x720. Two viewers at 30 fps each;

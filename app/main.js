@@ -6,6 +6,8 @@ import { uid, extOf, basename, stripExt, yieldUI, fmtNum } from './core/util.js'
 import { lenLabel } from './core/units.js';
 import { Viewer } from './scene/viewer.js';
 import { Props } from './scene/props.js';
+import { Phasing } from './phasing/phasing.js';
+import { PhasingPreview } from './phasing/preview.js';
 import { PanoViewer, importPanos } from './scene/pano.js';
 import { CameraRig } from './scene/camera-rig.js';
 import { Coords } from './scene/coords.js';
@@ -70,6 +72,8 @@ export class App {
       this.viewer.env.update(focus);
     });
     this.props = new Props(this);
+    this.phasing = new Phasing(this);
+    this.phasingPreview = new PhasingPreview(this);
     this.pano = new PanoViewer(this);
     this.shell.mount();
     this._installDragDrop();
@@ -109,6 +113,7 @@ export class App {
     const videos = files.filter((f) => /^(mp4|webm|mov)$/.test(extOf(f.name)));
     const ce = files.filter((f) => extOf(f.name) === 'ce');
     const prjs = files.filter((f) => extOf(f.name) === 'prj');
+    const dxfs = files.filter((f) => extOf(f.name) === 'dxf');
     for (const f of prjs) await this.loadPrjFile(f);
     for (const f of xmls) await this.loadLandXMLFile(f);
     for (const f of models) await this.loadModelFile(f, byName);
@@ -124,6 +129,12 @@ export class App {
       this.bus.emit('textures-changed');
     }
     if (videos.length) this.bus.emit('reference-media', videos[0]);
+    for (const f of dxfs) { // work zones for construction phasing
+      const r = this.phasing.importDXF(await f.text(), f.name);
+      toast(`${f.name}: ${r.added.length} work zone(s). See the Phasing tab.`, r.added.length ? 'good' : 'warn', 7000);
+      for (const w of r.warnings) toast(w, 'warn', 9000);
+      if (r.added.length) this.shell.showTab('workzones');
+    }
     if (ce.length) toast('Civil Engine (.ce) files can\'t be read directly. Load an FBX/OBJ export of the model, then use Materials ▸ Color match with a rendered video or image to match the look.', 'warn', 12000);
   }
 
