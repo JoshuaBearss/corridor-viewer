@@ -7,10 +7,10 @@
 
 ## Up next
 
-- [ ] Phasing: with ~10 GB free (close other Unreal editors), run
-      `unreal/build-phases.ps1 -Scene "out\I95 phases unreal.zip" -Snapshots`; check the snapshots in
-      `Documents\CorridorViewerUnreal\render\phases` (phase mask cut-offs, earthwork, devices, model scale/yaw of the
-      detailed models), fix what shows. Then per-phase 360° renders. Ideas: existing-roadway removal by stage.
+- [ ] Phasing: small islands of a built layer can float over a temporary slope (I-95 sample, phase 2, D1 loop by the
+      bridge: a base-course slab about 15 x 6 ft beside the pickup). Same in the viewer, so it comes from `compose.js`
+      (unclamped cells surrounded by clamped ones); clean up small unclamped islands. Then per-phase 360° renders.
+      Ideas: existing-roadway removal by stage.
 - [ ] Pixel Streaming from a second computer: only tried on one computer. Run `unreal/stream-event.ps1` on the event network and open the
       watch-only address elsewhere (Windows firewall: private networks only). Epic had no UE 5.9 web server branch on 2026-12-22; 5.8 is pinned.
 - [ ] Optional: UE 5.9 has an *experimental* web (WebAssembly/WebGPU) export. It makes a set of files for a web server, so it
@@ -32,6 +32,22 @@
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-28 · Claude Code: phasing in Unreal checked with snapshots
+- Ran `build-phases.ps1 -Snapshots` on the I-95 sample (UE 5.9, ~3 min, lowest free memory 10.4 GB): the phased
+  material compiles, 1,132 items placed, 8 snapshots. Fixed what they showed:
+  - earthwork rendered near white: its vertex colors are tuned for the viewer and the level's fixed exposure lifts them
+    to white; `corridor_phases.py` now tints the earth instance (`#886d49`), so it renders as sand like the viewer.
+  - `snap_phases.py` aimed the finished project at the per-axis median of all traffic (an empty field at the wrong
+    height); it now centers on the placed item nearest the middle of the work, and the finished project looks where the
+    work of all phases was ("after" view).
+  - finished-project cars drove on a terrain-colored road: the model's I-95 NB pavement is a DTM
+    (`DTMTriangles_ep_...`) that classifies as terrain, in the viewer too. Not a phasing bug; the sample setup
+    (`out/make-i95-workzones.js`, not committed) now sets it to asphalt, and the README says to fix classes in the Model tab.
+- Verified: all 8 snapshots looked at (contact sheet `out/phases_unreal_snapshots.jpg`): stages, sand earthwork and
+  1:2 slopes, barrier wall, crash cushions, arrow board, crews and equipment at the right scale and yaw, traffic on
+  asphalt, finished ramp. Compared with the viewer at the same spots. **Not verified:** opening the level in the editor
+  by hand and switching phases there with `cp.show_phase(n)`; a floating base-course slab remains (see Up next).
 
 ### 2026-12-27 · Claude Code: phasing part 2, detailed models and the Unreal build run
 - `unreal/blender/make_library.py` (Blender 5.3, headless, ~13 s): 62 models named as the viewer's library, in meters,

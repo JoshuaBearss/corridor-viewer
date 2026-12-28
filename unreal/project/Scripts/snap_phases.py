@@ -16,12 +16,18 @@ TRAFFIC = ('car_', 'suv_', 'truck_', 'barrier', 'drum')
 SHOTS = (('wide', 9000, 4500), ('near', 2600, 900))  # distance and height in cm
 
 
-def focus(phase):
-    """Middle of the work (equipment and crews), or of everything placed when there is none."""
-    pts = [i['loc'] for i in phase['items'] if not i['mesh'].startswith(TRAFFIC)] or [i['loc'] for i in phase['items']]
+def work(items):
+    return [i['loc'] for i in items if not i['mesh'].startswith(TRAFFIC)]
+
+
+def focus(phase, phases):
+    """The placed item nearest the middle of the work (equipment and crews). A phase without work (the finished
+    project) looks at where the work of all phases was, so it reads as the "after" view."""
+    pts = work(phase['items']) or work([i for p in phases for i in p['items']]) or [i['loc'] for i in phase['items']]
     if not pts:
         return None
-    return [sorted(p[k] for p in pts)[len(pts) // 2] for k in range(3)]
+    mid = [sorted(p[k] for p in pts)[len(pts) // 2] for k in range(2)]
+    return min(pts, key=lambda p: (p[0] - mid[0]) ** 2 + (p[1] - mid[1]) ** 2)
 
 
 class Job:
@@ -30,14 +36,14 @@ class Job:
         unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).load_level(cp.MAP)
         self.world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
         self.rt = unreal.RenderingLibrary.create_render_target2d(self.world, W, H, unreal.TextureRenderTargetFormat.RTF_RGBA8_SRGB)
-        self.todo = [(p, s) for p in self.meta['phases'] for s in SHOTS if focus(p)]
+        self.todo = [(p, s) for p in self.meta['phases'] for s in SHOTS if focus(p, self.meta['phases'])]
         self.cam, self.n, self.settle = None, -1, 240
         self.handle = unreal.register_slate_post_tick_callback(self.tick)
 
     def aim(self):
         p, (_, dist, height) = self.todo[0]
         cp.show_phase(p['index'] + 1, self.meta, save=False)
-        x, y, z = focus(p)
+        x, y, z = focus(p, self.meta['phases'])
         a = math.radians(225)  # from the south-west (Unreal Y points south)
         eye = unreal.Vector(x + dist * math.cos(a), y - dist * math.sin(a), z + height)
         yaw = math.degrees(math.atan2(y - eye.y, x - eye.x))

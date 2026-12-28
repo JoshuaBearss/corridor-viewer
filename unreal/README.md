@@ -42,11 +42,13 @@ origin on the ground. To look at the detailed models without Unreal:
 `blender -b --factory-startup -P blender\make_library.py -- out.glb --preview previews`.
 
 Snapshots: add `-Snapshots` to save a wide and a close image of each phase in `Documents\CorridorViewerUnreal\render\phases`.
+Each phase is seen from the south-west, centered on its equipment and crews; the finished project is seen where the
+work was, as the "after" view.
 
-**Status:** run once with the I-95 sample (UE 5.9): every file imported (62 detailed models), the level built with
-1,122 placed items in 4 phases. That run showed the phased material failing to compile (fixed since); the fixed
-material and the snapshots are not verified yet, because the next run stopped for low memory (another Unreal editor
-was using 24 GB).
+**Status:** works with the I-95 sample (UE 5.9, about 3 minutes with 10+ GB free): 151 meshes imported, 1,132 items
+placed in 4 phases, the phased material compiles, and the snapshots of all 4 phases were checked (stages, earthwork,
+temporary slopes, barrier wall, crash cushions, arrow board, crews, equipment and traffic). If a pavement layer shows as
+terrain, set its class in the viewer's Model tab before exporting (the class decides the look in Unreal too).
 
 ## Live walkthrough for an event (Pixel Streaming)
 

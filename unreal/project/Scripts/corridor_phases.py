@@ -276,7 +276,9 @@ def build_materials(meta):
         if role == 'off':
             sc['PhaseOn'] = 0
         out[info['name']] = instance('MI_' + info['name'], state, sc, {'Tint': unreal.LinearColor(1, 1, 1, 1) if tex else linear(lk['color'])}, tex)
-    for name, color, rough, metal, vertex in (('earth', '#ffffff', 0.97, 0, 1), ('shoring', '#9a9288', 0.55, 0.6, 0),
+    # earth: the vertex colors are the viewer's sand; under the level's fixed exposure they would render near white,
+    # so the tint takes them down to a sand albedo of about (0.12, 0.065, 0.02)
+    for name, color, rough, metal, vertex in (('earth', '#886d49', 0.97, 0, 1), ('shoring', '#9a9288', 0.55, 0.6, 0),
                                               ('stripe_white', '#f2f2ee', 0.5, 0, 0), ('stripe_yellow', '#e9b520', 0.5, 0, 0), ('solid', '#ffffff', 0.6, 0, 1)):
         out['plain_' + name] = instance('MI_CV_' + name, plain, {'Roughness': rough, 'Metallic': metal, 'UseVertex': vertex}, {'Tint': linear(color)})
     return state, out
