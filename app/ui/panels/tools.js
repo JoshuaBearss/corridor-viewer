@@ -42,6 +42,23 @@ export function toolsPanel(app) {
   app.bus.on('tool-changed', renderMeasure);
   app.bus.on('origin-changed', () => { if (measure.points.length) measure.update(); });
 
+  // ------------------------------------------------------------------ cross section
+  const xsBox = h('div');
+  function renderXS() {
+    clear(xsBox);
+    const xs = app.xsection;
+    if (!xs) return;
+    xsBox.append(h('p', { class: 'hint' }, 'Cuts the model at right angles to an alignment and shows the section below the 3D view. Step along the stationing, click two points to measure horizontal and vertical distance and slope; straight pieces get their cross slope.'));
+    xsBox.append(h('div', { class: 'wrap' },
+      button(xs.open ? 'Close cross section' : 'Open cross section', () => xs.toggle(), { cls: 'small' + (xs.open ? ' on' : ' primary'), iconName: 'ruler', disabled: !app.alignments.length && !xs.open }),
+      button('Pick station', () => xs.pickIn3D(), { cls: 'small' + (app.tool?.name === 'xsection-pick' ? ' on' : ''), iconName: 'pin', disabled: !app.alignments.length, title: 'Click the model or an alignment to put the section there' })));
+    if (!app.alignments.length) xsBox.append(h('div', { class: 'note info' }, 'Load a LandXML file with alignments first.'));
+  }
+  app.bus.on('xsection-open', renderXS);
+  app.bus.on('alignments-changed', renderXS);
+  app.bus.on('tool-changed', renderXS);
+  app.bus.on('ready', renderXS); // the section panel is created after the side panels
+
   // ------------------------------------------------------------------ sight distance
   const sightBox = h('div');
   function renderSight() {
@@ -169,11 +186,12 @@ export function toolsPanel(app) {
 
   el.append(
     section('Measure', measureBox, true),
+    section('Cross section', xsBox, true),
     section('Sight distance check', sightBox, false),
     section('Video recording', recBox, false),
     section('Aerial imagery & terrain', imgBox, false),
   );
-  renderMeasure(); renderSight(); renderImagery(); renderRec();
+  renderMeasure(); renderXS(); renderSight(); renderImagery(); renderRec();
   app.bus.on('units-changed', () => { renderSight(); renderImagery(); renderRec(); });
   app.bus.on('project-changed', renderImagery);
   app.bus.on('imagery-changed', renderImagery);
