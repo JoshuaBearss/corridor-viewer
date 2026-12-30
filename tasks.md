@@ -5,10 +5,12 @@
 
 ## In progress
 
-- (nothing)
+(nothing)
 
 ## Up next
 
+- [ ] Placement message: a model that already overlaps the alignments but has no flat road surface is told it "was moved roughly into
+      place" although it wasn't (`_announceFit` in `app/main.js`; mode `auto` means not moved).
 - [ ] Cross-section follow-ups: a batch of sections every N ft (sheet PDF or one CSV); cross-slope checks against FDOT/ADA limits
       (today slopes are labelled only); a hand-drawn section line when there is no alignment; cut/fill against existing ground;
       test the section with a drive running at full frame rate on a visible screen (only a paused/seeked drive was checked).
@@ -33,6 +35,20 @@
 - [ ] Optional: use the CE render colors (color match tool) to set default class colors.
 
 ## Done log
+
+### 2026-12-27 · Claude Code: scene origin and plan map follow what is loaded
+- Bug: the first file set the scene origin for good. After deleting it, or when real-world alignments followed a model in local
+  coordinates, the origin stayed ~1.9 million ft away (streaky ground). Separately, the plan map kept its old position (blank).
+- `app.followContent()` (`main.js`) runs after adding or removing files and after opening a project: if the origin is more than
+  20,000 units outside the content (alignments decide when there are any; `farFrom` in `core/util.js`) it calls `recenterOn()`,
+  which now also shifts the camera (`rig.shift`) and saved views and emits `origin-changed` + `models-changed`.
+  **Anything that caches scene coordinates must handle `origin-changed`.** Projects saved with a bad origin are repaired on open.
+- Plan map (`minimap.js`): fits again when the content is out of view or only a speck.
+- Verified: PASS 127 (+5). Browser, small synthetic models: local model deleted then alignment; local model then alignment;
+  two models far apart with one removed (camera and saved view keep their place); `.cdproj` with a bad origin reopened;
+  measuring after a move. No console errors. **Not verified:** real ORD files, moving while driving, aerial or scenery on.
+- 2026-12-30, combined with the cross-section viewer (PR 7): PASS 151. Browser, synthetic road: an open section gives the same cut
+  before and after the origin moves and after reopening a `.cdproj` with a bad origin. No console errors.
 
 ### 2026-12-25 · Claude Code: cross-section viewer (Tools ▸ Cross section)
 - New sheet at the bottom of the 3D view cuts the model at right angles to an alignment and moves along the stationing:

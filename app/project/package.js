@@ -206,6 +206,7 @@ export async function openPackageBytes(app, bytes, label) {
       const THREE = await import('three');
       app.rig.flyTo(new THREE.Vector3().fromArray(pj.camera.position), new THREE.Vector3().fromArray(pj.camera.target), 0.01);
     } else app.frameAll();
+    app.followContent(); // projects saved with an origin far from their content
     if (app.project.description) toast(app.project.description, 'info', 12000);
     return pj;
   });
@@ -215,6 +216,7 @@ function resetApp(app) {
   app.pano.close();
   app.panos.clear();
   app.drive.stop();
+  app.aerial?.remove(); // before the files, so it isn't reloaded while they go
   app.xsection?.show(false);
   for (const m of [...app.models]) app.removeModel(m.id);
   for (const a of [...app.alignments]) app.removeAlignment(a.id);
@@ -223,7 +225,6 @@ function resetApp(app) {
   app.views = [];
   app.coords.origin = null;
   app.project.unitsFromFile = false;
-  app.aerial?.remove();
   app.project.crs = null;
   delete app.project.imagery;
   app.setActiveRoute(null);

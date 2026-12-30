@@ -40,6 +40,7 @@ export function toolsPanel(app) {
   }
   app.bus.on('measure', renderMeasure);
   app.bus.on('tool-changed', renderMeasure);
+  app.bus.on('origin-changed', () => { if (measure.points.length) measure.update(); });
 
   // ------------------------------------------------------------------ cross section
   const xsBox = h('div');
