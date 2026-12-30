@@ -13,6 +13,8 @@ import { fitSimilarity, applyFit } from '../app/geom/fit.js';
 import { fmtStation } from '../app/core/units.js';
 import { crsFromText, crsFromLandXML, guessCRS, checkCRS, gridFromLatLon, projector, parseLatLon } from '../app/geo/crs.js';
 import { cloneDefaultClasses, cloneDefaultRules, classifyElement, shortMaterialName } from '../app/model/classes.js';
+import { HorizontalAlignment, LineEl, ArcEl } from '../app/geom/alignment.js';
+import { sectionFrame, sectionPoint, sectionAffine, boxTouchesSection, sliceMesh, analyzeSection, upperEnvelope, envelopeAt, measureBetween, fmtSlope, steppedStation, snapPoint, XS_DEFAULTS_US } from '../app/tools/xsection.js';
 
 const out = document.getElementById('out');
 let fails = 0, passes = 0;
@@ -284,6 +286,99 @@ for (const [t, exp] of [['29.18512, -81.13702', [29.18512, -81.13702]], ['29.185
     const r = await autoFit(fakeApp(roads), layer, { mode: 'global' });
     const d = fitDecision(r);
     ok(!d.apply, `autofit refuses a model of other roads: confidence ${r.confidence}, apply ${d.apply} (${d.reason})${d.apply ? ' — ' + r.checks.map((c) => c.status + ' ' + c.label + ': ' + c.detail).join(' | ') : ''}`);
+  }
+}
+
+// ---- cross sections: a crowned road with shoulders, 1:4 side slopes, a base layer, a bridge deck and a stripe,
+// stored the way the viewer stores tiles (local coordinates + a rotated, scaled local -> scene matrix)
+{
+  const ok = (cond, msg) => { cond ? passes++ : fails++; log(`${cond ? 'PASS' : 'FAIL'} ${msg}`, cond ? 'ok' : 'bad'); };
+  const near = (a, b, t = 1e-6) => Math.abs(a - b) <= t;
+  const th = (30 * Math.PI) / 180;
+  const h = new HorizontalAlignment({ name: 'XS', staStart: 1000, elements: [new LineEl([5000, 8000], [5000 + 500 * Math.cos(th), 8000 + 500 * Math.sin(th)])] });
+  const zOf = (s) => 50 + 0.01 * s; // 1% grade; PGL at s = 250 is 52.5
+  const elems = [ // [class, polylines of (u, dz)]
+    ['asphalt', [[[-24, -0.48], [-12, -0.24], [0, 0], [12, -0.24], [24, -0.48]]]],
+    ['asphalt', [[[-34, -1.08], [-24, -0.48]], [[24, -0.48], [34, -1.08]]]],
+    ['sod', [[[-46, -4.08], [-34, -1.08]], [[34, -1.08], [46, -4.08]]]],
+    ['aggregate', [[[-24, -0.98], [0, -0.5], [24, -0.98]]]],
+    ['concrete', [[[-20, 22], [20, 22]]]],
+    ['stripeWhite', [[[11.5, -0.22], [12.5, -0.24]]]],
+  ];
+  const origin = [4900, 8100, 40];
+  const k = 2, a = (40 * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a), T = [12, -3, 7];
+  const M = [k * c, 0, -k * sn, 0, 0, k, 0, 0, k * sn, 0, k * c, 0, T[0], T[1], T[2], 1]; // column major, like Matrix4.elements
+  const toLocal = (E, N, Z) => {
+    const x = E - origin[0] - T[0], y = Z - origin[2] - T[1], z = -(N - origin[1]) - T[2];
+    return [(c * x - sn * z) / k, y / k, (sn * x + c * z) / k];
+  };
+  const build = (rows) => {
+    const pos = [], idx = [], triElem = [];
+    elems.forEach(([, lines], ei) => {
+      for (const L of lines) for (let i = 0; i + 1 < L.length; i++) for (let j = 0; j + 1 < rows.length; j++) {
+        const base = pos.length / 3;
+        for (const [s, [u, dz]] of [[rows[j], L[i]], [rows[j], L[i + 1]], [rows[j + 1], L[i + 1]], [rows[j + 1], L[i]]]) {
+          const o = h.evaluate(s, {});
+          const E = o.x + Math.sin(o.theta) * u, N = o.y - Math.cos(o.theta) * u;
+          pos.push(...toLocal(E, N, zOf(s) + dz));
+        }
+        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        triElem.push(ei, ei);
+      }
+    });
+    return { pos: Float32Array.from(pos), idx: Uint32Array.from(idx), triElem };
+  };
+  const cut = (mesh, W) => {
+    const F = sectionFrame(h, 250);
+    const A = sectionAffine(M, origin, F);
+    const groups = elems.map(([cls]) => ({ cls, segs: [] }));
+    const n = sliceMesh(mesh.pos, mesh.idx, A, W, (ti) => mesh.triElem[ti], (ei, u1, z1, u2, z2) => groups[ei].segs.push(u1, z1, u2, z2));
+    const pieces = analyzeSection(groups, XS_DEFAULTS_US);
+    return { F, A, groups, pieces, n };
+  };
+  for (const [label, rows] of [['between vertex rows', [100, 175.5, 330, 400]], ['through a vertex row', [100, 250, 400]]]) {
+    const mesh = build(rows);
+    const { F, A, groups, pieces, n } = cut(mesh, 60);
+    const pv = (g) => pieces.filter((p) => p.g === g);
+    ok(near(F.sta, 1250) && near(h.project(...sectionPoint(F, 7.5)).offset, 7.5, 1e-6), `section frame (${label}): station ${F.sta}, +u is right (offset ${h.project(...sectionPoint(F, 7.5)).offset.toFixed(6)})`);
+    ok(n > 0 && near(envelopeAt(groups[0].lines, 0), 52.5, 1e-4), `section (${label}): ${n} triangles cut, crown at PGL ${envelopeAt(groups[0].lines, 0).toFixed(4)}`);
+    const lanes = pv(0), sh = pv(1), sod = pv(2);
+    ok(lanes.length === 2 && lanes.every((p) => near(p.run, 24, 1e-4) && near(p.out, -0.02, 1e-5) && p.exposed), `lanes (${label}): ${lanes.map((p) => `${fmtSlope(p.out, { asPercent: true })} over ${p.run.toFixed(2)}`).join(', ')} (collinear points merged)`);
+    ok(sh.length === 2 && sh.every((p) => near(p.out, -0.06, 1e-5) && near(p.run, 10, 1e-4)), `shoulders (${label}): ${sh.map((p) => fmtSlope(p.out, { asPercent: true })).join(', ')}`);
+    ok(sod.length === 2 && sod.every((p) => fmtSlope(p.out) === '-1:4.0'), `side slopes (${label}): ${sod.map((p) => fmtSlope(p.out)).join(', ')}`);
+    ok(pv(3).length > 0 && pv(3).every((p) => !p.exposed), `base layer under the lanes is not labelled (${label})`);
+    ok(pv(4).length === 1 && pv(4)[0].exposed && near(pv(4)[0].z0, 74.5, 1e-4) && near(pv(4)[0].slope, 0, 1e-6), `bridge deck 22 ft up is labelled and does not hide the lanes (${label})`);
+    ok(pv(5).length === 0, `stripe gets no slope label (${label})`);
+    if (label === 'between vertex rows') {
+      const sv = snapPoint(groups, 23.6, 52.0, 10, 10, 10), se = snapPoint(groups, 18, 52.5 - 0.36 + 0.2, 10, 10, 10);
+      ok(sv && sv.kind === 'vertex' && near(sv.u, 24, 1e-4) && se && se.kind === 'edge' && near(se.u, 18, 0.02), `snapping: vertex at ${sv?.u.toFixed(3)}, edge at ${se?.u.toFixed(3)}`);
+      const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < mesh.pos.length; i++) { const ax = i % 3; bb[ax] = Math.min(bb[ax], mesh.pos[i]); bb[ax + 3] = Math.max(bb[ax + 3], mesh.pos[i]); }
+      const far = bb.map((v, i) => v + (i % 3 === 1 ? 0 : 5000));
+      ok(boxTouchesSection(A, bb, 60) && !boxTouchesSection(A, far, 60), 'box test: the model box touches the section, a box far away does not');
+    }
+  }
+  {
+    const { groups, pieces } = cut(build([100, 175.5, 330, 400]), 30);
+    const sh = pieces.filter((p) => p.g === 1), sodCut = groups[2].segs.length;
+    ok(sh.length === 2 && sh.every((p) => near(p.run, 6, 1e-4)) && sodCut === 0, `width ±30 clips the shoulders to 6 ft and leaves out the side slopes (${sh.map((p) => p.run.toFixed(2)).join(', ')})`);
+  }
+  {
+    const m = measureBetween([-24, 52.02], [0, 52.5]);
+    ok(near(m.dh, 24) && near(m.dv, 0.48) && near(m.slope, 0.02) && near(m.dist, Math.hypot(24, 0.48)), `measure: H ${m.dh}, V ${m.dv.toFixed(2)}, slope ${fmtSlope(m.slope, { asPercent: true })}`);
+    const fs = [fmtSlope(-0.02, { asPercent: true }), fmtSlope(0.25), fmtSlope(-1 / 6), fmtSlope(0), fmtSlope(-0.5 / 30)];
+    ok(JSON.stringify(fs) === JSON.stringify(['-2.00%', '+1:4.0', '-1:6.0', '0.00%', '-1.67%']), `slope text: ${fs.join(' ')}`);
+    const st = [steppedStation(1237, 50, 1), steppedStation(1250, 50, 1), steppedStation(1250, 50, -1), steppedStation(1237, 50, -1)];
+    ok(JSON.stringify(st) === JSON.stringify([1250, 1300, 1200, 1200]), `station steps: ${st.join(', ')}`);
+    const env = upperEnvelope([0, 0, 10, 0, 10, 0.5, 20, 0.5, 4, 0.2, 6, 0.2]);
+    ok(env.length === 1 && env[0].length === 8 && env[0][2][0] === 4 && env[0][2][1] === 0.2 && near(envelopeAt(env, 15), 0.5), `upper envelope with a step: ${JSON.stringify(env[0])}`);
+  }
+  {
+    // curved alignment: offsets stay perpendicular to the tangent
+    const arc = new HorizontalAlignment({ name: 'C', staStart: 0, elements: [new ArcEl([0, -500], [0, 0], 1, 400)] });
+    const F = sectionFrame(arc, 200);
+    const pr = arc.project(...sectionPoint(F, -15));
+    ok(near(pr.s, 200, 1e-4) && near(pr.offset, -15, 1e-4), `curve: section point 15 LT projects back to s ${pr.s.toFixed(4)}, offset ${pr.offset.toFixed(4)}`);
   }
 }
 

@@ -11,6 +11,7 @@ import { toolsPanel } from './panels/tools.js';
 import { createHUD } from './hud.js';
 import { createDriveBar } from './drivebar.js';
 import { createMinimap } from './minimap.js';
+import { createXSectionPanel } from './xsection-panel.js';
 import { installInteraction } from './interact.js';
 
 const LOGO = `<svg viewBox="0 0 24 24" fill="none"><path d="M3 20 C 8 14, 10 9, 12 4" stroke="#ffd54a" stroke-width="2.2" stroke-linecap="round"/><path d="M21 20 C 16 14, 14 9, 12 4" stroke="#3b9eff" stroke-width="2.2" stroke-linecap="round"/><path d="M12 8v2M12 13v2M12 18v2" stroke="#dbe3ea" stroke-width="1.6" stroke-linecap="round"/></svg>`;
@@ -92,6 +93,7 @@ export function createShell(app, root) {
       createHUD(app, viewport);
       createDriveBar(app, viewport);
       createMinimap(app, viewport);
+      createXSectionPanel(app, viewport);
       installInteraction(app);
       const updateEmpty = () => empty.classList.toggle('hide', app.models.length > 0 || app.alignments.length > 0);
       app.bus.on('models-changed', updateEmpty);
